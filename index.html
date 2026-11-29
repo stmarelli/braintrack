@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BrainTrack</title>
+<meta name="description" content="BrainTrack: monitoraggio neurointensivo con trend di GHOST-CAP, GCS, BIS e Doppler transcranico, e letteratura su ogni elemento.">
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0C1422" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#EBF0F4" media="(prefers-color-scheme: light)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BrainTrack">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <img class="logo" src="assets/logo.png" alt="BrainTrack" width="44" height="44">
+      <div><b>Brain<i>Track</i></b><span>versione 0.4 · 29/11/2026</span></div>
+    </div>
+    <button type="button" class="case-chip empty" id="case-chip"></button>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sezioni">
+      <button class="tab" role="tab" data-tab="mappa" aria-selected="true">Mappa</button>
+      <button class="tab" role="tab" data-tab="ammissione" aria-selected="false">Ammissione</button>
+      <button class="tab" role="tab" data-tab="trend" aria-selected="false">Trend</button>
+      <button class="tab" role="tab" data-tab="cruscotto" aria-selected="false">Cruscotto</button>
+      <button class="tab" role="tab" data-tab="pvindex" aria-selected="false">PV index</button>
+      <button class="tab" role="tab" data-tab="letteratura" aria-selected="false">Letteratura</button>
+      <button class="tab" role="tab" data-tab="archivio" aria-selected="false">Archivio</button>
+      <button class="tab" role="tab" data-tab="tappe" aria-selected="false">Tappe</button>
+    </nav>
+  </header>
+
+  <!-- MAPPA -->
+  <section class="panel" id="tab-mappa" role="tabpanel">
+    <div class="intro">
+      <p class="eyebrow">Come si muovono i dati</p>
+      <h1>Dalle fonti alle schermate</h1>
+      <p class="lead">Seleziona un elemento: si accende tutto ciò che lo alimenta e tutto ciò che alimenta lui. Il pallino dice a che punto siamo.</p>
+      <div class="legend">
+        <span class="pill ok">Già nei tuoi script</span>
+        <span class="pill new">Da sviluppare</span>
+        <span class="pill warn">Dato da recuperare</span>
+      </div>
+    </div>
+    <div class="card start-card" id="start-card"></div>
+    <div class="card sitemap" id="sitemap"></div>
+    <div class="workbench">
+      <div class="map" id="map" aria-label="Schema dei collegamenti tra fonti, calcoli e schermate"></div>
+      <aside class="card detail" id="detail" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <!-- AMMISSIONE -->
+  <section class="panel" id="tab-ammissione" role="tabpanel" hidden>
+    <div class="flow-host" data-cur="ammissione"></div>
+    <div class="intro">
+      <p class="eyebrow">Quadro iniziale del paziente</p>
+      <h1>Una scheda, campi diversi per patologia</h1>
+      <p class="lead">I dati comuni si compilano sempre. Scegliendo la patologia compaiono i campi e le scale di gravità che la riguardano.</p>
+    </div>
+    <div id="amm-form" style="margin-bottom:22px"></div>
+    <h2 class="sec" style="margin-top:6px">Schema dei campi per patologia</h2>
+    <div class="seg" id="pathsel" role="group" aria-label="Patologia"></div>
+    <div class="amm">
+      <div class="card" id="amm-common"></div>
+      <div class="card" id="amm-spec"></div>
+    </div>
+    <div class="card" id="amm-lit" style="margin-top:20px"></div>
+  </section>
+
+  <!-- TREND -->
+  <section class="panel" id="tab-trend" role="tabpanel" hidden>
+    <div class="flow-host" data-cur="trend"></div>
+    <div class="intro">
+      <p class="eyebrow">Dati inseriti da te</p>
+      <h1>Trend su più giorni</h1>
+      <p class="lead">Inserisci le misure vere quando le hai, indicando giornata di ricovero e ora, anche a distanza di giorni: GHOST-CAP, GCS e pupille, BIS, Doppler transcranico. Ogni grafico ha la sua fascia di riferimento dalla letteratura e il pulsante <span class="evi" style="margin:0 2px">i</span> con metodica di misurazione, cut-off e fonti. Passa il cursore su un grafico: tutti gli altri seguono lo stesso istante.</p>
+    </div>
+    <div class="privacy"><span class="pill new">Riservatezza</span><span>Inserisci i parametri reali del paziente, già anonimizzati: un codice fittizio e la <b>giornata di ricovero</b>, mai date di calendario, nomi, iniziali o numeri di cartella. Non esistono campi di testo libero. I dati restano in questo browser (e, se lo attivi nella scheda Archivio, in un repository privato, cifrati). Senza un backup, cancellando i dati del browser li perdi.</span></div>
+    <div class="card casebar">
+      <div class="cb-row"><label>Caso<select id="case-sel"></select></label><span id="case-meta" class="small"></span></div>
+      <div class="cb-row"><button class="btn primary" id="case-new">＋ Nuovo caso</button><button class="btn" id="case-sample">Carica caso di esempio</button></div>
+      <div class="cb-row"><button class="btn" id="exp-json">Esporta JSON</button><button class="btn" id="exp-csv">Esporta CSV</button><label class="btn file">Importa JSON<input type="file" id="imp-json" accept="application/json,.json" hidden></label><button class="btn" id="case-del">Elimina caso</button><span class="f-msg" id="bar-msg" role="status"></span></div>
+    </div>
+    <p class="card small" id="tr-empty" hidden>Nessuna misura ancora. Aggiungi la prima qui sotto, oppure carica il caso di esempio per vedere come funziona.</p>
+    <h2 class="sec">Ultimi valori</h2>
+    <div class="tiles" id="tr-tiles"></div>
+    <p class="small" style="margin-top:8px">Un riquadro tratteggiato indica un dato vecchio rispetto all'ultima misura inserita (12 ore per GHOST-CAP e GCS, 6 per il BIS, 24 per il Doppler) <button type="button" class="evi" data-ev="design:fresh" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></p>
+    <h2 class="sec">Nuova misura</h2>
+    <div class="card">
+      <div class="toggles" id="tr-kinds">
+        <button class="tg" data-kind="ghost" aria-pressed="true">GHOST-CAP</button>
+        <button class="tg" data-kind="gcs" aria-pressed="false">GCS e pupille</button>
+        <button class="tg" data-kind="bis" aria-pressed="false">BIS</button>
+        <button class="tg" data-kind="tcd" aria-pressed="false">Doppler</button>
+      </div>
+      <div id="tr-form"></div>
+    </div>
+    <div class="tools" style="margin-top:26px"><h2 class="sec" style="margin:0">Trend</h2>
+      <div class="toggles" id="tr-range"><button class="tg" data-r="all" aria-pressed="true">Tutto</button><button class="tg" data-r="7d" aria-pressed="false">7 giorni</button><button class="tg" data-r="72h" aria-pressed="false">72 ore</button><button class="tg" data-r="24h" aria-pressed="false">24 ore</button></div></div>
+    <h3 class="sub">GHOST-CAP <button type="button" class="evi" data-ev="ghost" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+    <div class="tgrid" id="tr-ghost"></div>
+    <h3 class="sub">Stato neurologico e sedazione</h3>
+    <div class="tgrid" id="tr-neuro"></div>
+    <h3 class="sub">Doppler transcranico <button type="button" class="evi" data-ev="tcd" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button> <select id="tcd-vessel" aria-label="Vaso"><option value="ACM">Arteria cerebrale media</option><option value="ACA">Arteria cerebrale anteriore</option><option value="ACP">Arteria cerebrale posteriore</option><option value="BA">Basilare</option></select></h3>
+    <div class="tgrid" id="tr-tcd"></div>
+    <div class="card" id="tr-reg" style="margin-top:24px"></div>
+  </section>
+
+  <!-- CRUSCOTTO -->
+  <section class="panel" id="tab-cruscotto" role="tabpanel" hidden>
+    <div class="flow-host" data-cur="cruscotto"></div>
+    <div class="intro">
+      <p class="eyebrow">Schermata «Panoramica»</p>
+      <h1>Il letto in una schermata</h1>
+      <p class="lead">I parametri veri del caso selezionato, con ciò che richiede attenzione e la gravità d'ingresso. In fondo, ripiegato, un esempio simulato dello stesso schermo con segnali ad alta densità (ICP, MAP, CPP, PRx), che arriveranno con l'import dei file del monitor.</p>
+    </div>
+    <div class="card patient" id="ov-head"></div>
+    <div class="card" id="ov-alerts" style="margin-bottom:14px"></div>
+    <h2 class="sec" style="margin-top:6px">Ultimi valori</h2>
+    <div class="tiles" id="ov-tiles"></div>
+    <details class="card sim-det" id="sim-det" style="margin-top:22px"><summary>Esempio di schermata con segnali ad alta densità (dati simulati)</summary>
+    <div class="sim" style="margin-top:14px"><span class="pill warn">Dati simulati</span><span>Serve a decidere layout e informazioni. Non rappresenta un paziente reale.</span></div>
+    <div class="card patient">
+      <div><p class="eyebrow">Letto 4 · esempio</p><h2>Trauma cranico, giorno 3</h2></div>
+      <div class="tags">
+        <span class="tag sev">Marshall III</span><span class="tag sev">Rotterdam 3</span><span class="tag sev">GCS territorio 6 (intubato)</span>
+        <span class="tag">ICP parenchimale</span><span class="tag">ABP</span><span class="tag">EtCO2</span>
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="card">
+      <div class="tools">
+        <h3 style="margin:0">Ultime 24 ore · mediana a 1 minuto <button type="button" class="evi" data-ev="dose" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button><button type="button" class="evi" data-ev="prx" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+        <div class="toggles">
+          <button class="tg" id="t-thr" aria-pressed="true">Soglia e dose di ICP</button>
+          <button class="tg" id="t-opt" aria-pressed="true">CPPopt</button>
+          <button class="tg" id="t-ev" aria-pressed="true">Eventi</button>
+          <button class="tg" id="t-now">Vai a ora</button>
+        </div>
+      </div>
+      <div id="chart"></div>
+      <div class="caption" id="caption"></div>
+      <p class="evkey">O osmoterapia · S sedazione · D Doppler · P pupille · G GCS · V PV index</p>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h3>GHOST-CAP alle 18:00 <button type="button" class="evi" data-ev="ghost" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+        <div class="ghost" id="ghost"></div>
+        <p class="small" style="margin-top:10px">Intervalli tratti dall'editoriale GHOST-CAP (Taccone 2020) e dal consenso ESICM, modificabili dalle impostazioni. Il riquadro tratteggiato indica un dato troppo vecchio per fidarsi.</p>
+      </div>
+      <div class="card">
+        <h3>Ultimi esami <button type="button" class="evi" data-ev="neuro" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+        <div id="exams"></div>
+      </div>
+    </div>
+    </details>
+  </section>
+
+  <!-- PV INDEX -->
+  <section class="panel" id="tab-pvindex" role="tabpanel" hidden>
+    <div class="intro">
+      <p class="eyebrow">Schema · compliance intracranica</p>
+      <h1>PV index</h1>
+      <p class="lead">È il volume che, aggiunto al sistema, farebbe salire l'ICP di dieci volte. Più è basso, minore è la riserva compensatoria.</p>
+    </div>
+    <div class="flow" id="flow"></div>
+    <div class="pvgrid">
+      <div class="card">
+        <h3>Curva pressione-volume <button type="button" class="evi" data-ev="pvi" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+        <div class="ctl">
+          <label>PV index<output id="o-pvi"></output><input type="range" id="pvi" min="5" max="50" step="1" value="25"></label>
+          <label>ICP basale (P0)<output id="o-p0"></output><input type="range" id="p0" min="4" max="30" step="1" value="12"></label>
+          <label>Volume aggiunto (ΔV)<output id="o-dv"></output><input type="range" id="dv" min="0" max="30" step="0.5" value="10"></label>
+        </div>
+        <div class="toggles" style="margin-bottom:10px">
+          <button class="tg" id="pre-ok">Compliance conservata</button>
+          <button class="tg" id="pre-low">Compliance ridotta</button>
+          <label class="chk"><input type="checkbox" id="logy"> Scala logaritmica</label>
+        </div>
+        <div id="pvchart"></div>
+        <div class="pvout" id="pvout"></div>
+        <p class="small" style="margin-top:10px">Modello mono-esponenziale semplificato: vale solo per un tratto della curva reale. Con la scala logaritmica la curva diventa una retta e la sua pendenza è 1 / PVI.</p>
+      </div>
+      <div class="stackc">
+        <div class="card">
+          <h3>Calcolo da un bolo <button type="button" class="evi" data-ev="pvi" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+          <div class="calcrow">
+            <label>ΔV (mL)<input type="number" id="b-dv" value="2" step="0.5" min="0"></label>
+            <label>P0 (mmHg)<input type="number" id="b-p0" value="11" step="1" min="0"></label>
+            <label>Pp picco (mmHg)<input type="number" id="b-pp" value="13" step="1" min="0"></label>
+          </div>
+          <div class="formula">PVI = ΔV / log10(Pp / P0)</div>
+          <div class="res" id="b-res" style="margin-top:10px"></div>
+          <button class="btn" id="b-show" style="margin-top:10px">Mostra sulla curva</button>
+        </div>
+        <div class="card">
+          <h3>Controlli sul bolo <button type="button" class="evi" data-ev="pvi" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+          <ul class="ul">
+            <li>ICP basale stabile prima del bolo.</li>
+            <li>Ritorno al basale dopo il picco.</li>
+            <li>Nessun artefatto (tosse, aspirazione, movimento) nei minuti attorno.</li>
+            <li>Stato del drenaggio e posizione della testa registrati.</li>
+            <li>Più misure ravvicinate: l'app mostra media e dispersione.</li>
+          </ul>
+          <p class="small" style="margin-top:12px">Volume, velocità e controindicazioni del bolo vanno secondo il protocollo di reparto. L'app registra e calcola, non indica come eseguire la manovra.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LETTERATURA -->
+  <section class="panel" id="tab-letteratura" role="tabpanel" hidden>
+    <div class="intro">
+      <p class="eyebrow">Fonti e cut-off</p>
+      <h1>Letteratura per ogni aspetto</h1>
+      <p class="lead">Per ogni elemento: come si misura, quali cut-off si usano e con quale evidenza. Ogni riferimento è stato cercato su PubMed e rimanda alla sua scheda; i numeri riportati sono ripresi dagli abstract o dai testi completi ad accesso aperto.</p>
+    </div>
+    <div class="card litbar">
+      <input type="search" id="lit-q" placeholder="Cerca: PRx, NPi, Lindegaard, sodio…" aria-label="Cerca nella letteratura">
+      <div class="toggles" id="lit-areas"></div>
+    </div>
+    <div id="lit-list"></div>
+    <details class="card biblio"><summary id="bib-sum"></summary><ol id="bib-list"></ol></details>
+  </section>
+
+  <!-- ARCHIVIO -->
+  <section class="panel" id="tab-archivio" role="tabpanel" hidden>
+    <div class="intro">
+      <p class="eyebrow">Dati, file e dispositivi</p>
+      <h1>Archivio</h1>
+      <p class="lead">Dove si salvano i dati e come portarli su un altro PC o sul telefono. Sigla operatore, file, archivio online cifrato e installazione come app.</p>
+    </div>
+    <div class="card" style="margin-bottom:16px"><div class="cb-row"><label>Sigla operatore (facoltativa, max 4 lettere o cifre)<input type="text" id="op-sigla" maxlength="4" autocomplete="off" spellcheck="false" style="width:90px"></label><span class="small">Viaggia nei file e nell'archivio insieme all'ora dell'ultima modifica. Non usare iniziali che identificano una persona se non lo vuoi.</span></div></div>
+    <div id="ar-root"></div>
+  </section>
+
+  <!-- TAPPE -->
+  <section class="panel" id="tab-tappe" role="tabpanel" hidden>
+    <div class="intro">
+      <p class="eyebrow">Un pezzo alla volta</p>
+      <h1>Come ci arriviamo</h1>
+      <p class="lead">Ogni tappa dà qualcosa di usabile e si ferma in attesa della tua revisione. Il percorso parte da dati che hai già in mano.</p>
+    </div>
+    <ol class="steps" id="steps"></ol>
+    <div class="tech">
+      <div class="card">
+        <h3>Come funziona</h3>
+        <ul>
+          <li>Sito statico su GitHub Pages: tutto gira nel browser, senza server.</li>
+          <li>I dati dei pazienti restano nel dispositivo (archivio locale del browser) e si esportano in JSON o CSV.</li>
+          <li>Su GitHub c'è solo il codice dell'app e l'elenco dei riferimenti, mai dati clinici.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>R e Shiny</h3>
+        <p>R Shiny richiede un server con R, quindi non può stare su GitHub Pages. Le analisi pesanti (onde di Lundberg, PRx su file a 10 s) si possono fare in R in locale con gli script già esistenti e poi portare nell'app come file.</p>
+      </div>
+      <div class="card">
+        <h3>Dati e riservatezza <button type="button" class="evi" data-ev="design:ident" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
+        <ul>
+          <li>Codice anonimo al posto del nome, nessun campo di testo libero.</li>
+          <li>Nessuna trasmissione dei dati: esportazione solo su richiesta.</li>
+          <li>Il backup è un file che scegli tu dove conservare.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Importazione o live</h3>
+        <p>Si parte da inserimento manuale e file. Il collegamento continuo ai monitor dipende da cosa permettono i dispositivi e l'informatica ospedaliera.</p>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Strumento personale di supporto al monitoraggio del paziente neuro-rianimatorio. Non è un dispositivo medico, non è validato e non sostituisce il giudizio clinico. Le soglie sono quelle riportate dalla letteratura citata, cercata su PubMed il 29/11/2026: dove un cut-off non è stato trovato in una fonte consultabile è indicato come tale, e le citazioni vanno comunque lette alla fonte prima di essere usate in un lavoro. Gli esempi simulati sono dichiarati come tali. I dati dei pazienti vanno inseriti già anonimizzati.</p>
+</div>
+<div id="ev-over" class="ev-over" hidden></div>
+<aside id="evdrawer" class="drawer" hidden role="dialog" aria-labelledby="ev-title"><div class="dh"><div><p class="eyebrow">Letteratura e cut-off</p><h3 id="ev-title"></h3></div><button type="button" class="btn" id="ev-close">Chiudi</button></div><div class="db" id="ev-body"></div></aside>
+
+<script src="assets/data.js"></script>
+<script src="assets/evidence.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/store.js"></script>
+<script src="assets/charts.js"></script>
+<script src="assets/trend.js"></script>
+<script src="assets/admission.js"></script>
+<script src="assets/sync.js"></script>
+<script src="assets/flow.js"></script>
+<script src="assets/main.js"></script>
+</body>
+</html>

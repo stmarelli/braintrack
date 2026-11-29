@@ -1,0 +1,4 @@
+Font incorporati nell'app, per funzionare anche offline e senza richieste a servizi esterni.
+Bricolage Grotesque, IBM Plex Sans e IBM Plex Mono sono distribuiti con licenza SIL Open Font License 1.1
+(https://openfontlicense.org). Si possono usare, copiare e ridistribuire con questa nota; non si possono vendere da soli.
+Sorgenti: Google Fonts (fonts.google.com) e i repository ufficiali dei rispettivi autori.

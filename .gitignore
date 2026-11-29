@@ -1,0 +1,10 @@
+# file di sistema e di lavoro
+.DS_Store
+*.log
+# mai committare dati clinici o esportazioni dei casi
+braintrack-*.json
+braintrack-*.csv
+*.pdf
+
+# Immagine sorgente dell'icona (non pubblicata: le versioni ridimensionate sono nel repository)
+BrainTrack Neuro Monitoring Icon.png
