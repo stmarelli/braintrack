@@ -5,6 +5,7 @@
   function $(s) { return document.querySelector(s); }
   function ev(k) { return BT.evBtn(k); }
   var ROM = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+  var SB = { e: 'gcs', v: 'gcs', m: 'gcs', marshall: 'marshall', cist: 'rotterdam', hh: 'hh', wfns: 'wfns', mfisher: 'mfisher', ichVol: 'ich', nihss: 'nihss', aspects: 'aspects' };
 
   /* ---------- scale ---------- */
   function gcsT(a) { return (a.e && a.m) ? a.e + (a.v || 1) + a.m : null; }
@@ -37,11 +38,11 @@
   var NUM = ['age', 'e', 'v', 'm', 'cist', 'marshall', 'hh', 'wfns', 'mfisher', 'ichVol', 'nihss', 'aspects', 'sbpmin', 'spo2min'];
   var BOOL = ['tube', 'shift', 'epi', 'ivh', 'ichIvh', 'ichInfra', 'anticoag', 'hypot', 'hypox'];
   function sel(id, label, evk, opts, v) {
-    return '<label class="f-lab"><span class="f-name">' + label + ' ' + ev(evk) + '</span><select id="a-' + id + '"><option value="">non indicato</option>' +
+    return '<label class="f-lab"><span class="f-name">' + label + ' ' + ev(evk) + (SB[id] ? BT.scores.btn(SB[id]) : '') + '</span><select id="a-' + id + '"><option value="">non indicato</option>' +
       opts.map(function (o) { return '<option value="' + o[0] + '"' + (String(v) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>';
   }
   function num(id, label, evk, unit, v, min, max) {
-    return '<label class="f-lab"><span class="f-name">' + label + ' ' + ev(evk) + '</span><span class="f-in"><input type="number" inputmode="decimal" id="a-' + id + '" min="' + min + '" max="' + max + '" value="' + (v === undefined ? '' : v) + '"><em>' + unit + '</em></span></label>';
+    return '<label class="f-lab"><span class="f-name">' + label + ' ' + ev(evk) + (SB[id] ? BT.scores.btn(SB[id]) : '') + '</span><span class="f-in"><input type="number" inputmode="decimal" id="a-' + id + '" min="' + min + '" max="' + max + '" value="' + (v === undefined ? '' : v) + '"><em>' + unit + '</em></span></label>';
   }
   function chk(id, label, v) { return '<label class="f-lab chk"><input type="checkbox" id="a-' + id + '"' + (v ? ' checked' : '') + '> ' + label + '</label>'; }
   function range(a, b) { var o = [], i; for (i = a; i <= b; i++) o.push([i, String(i)]); return o; }
@@ -58,11 +59,11 @@
       sel('pupL', 'Pupilla sinistra', 'npi', [['r', 'reattiva'], ['n', 'non reattiva'], ['u', 'non valutata']], a.pupL) + sel('pupR', 'Pupilla destra', 'npi', [['r', 'reattiva'], ['n', 'non reattiva'], ['u', 'non valutata']], a.pupR) +
       num('sbpmin', 'Pressione sistolica minima', 'sc:ALL', 'mmHg', a.sbpmin, 20, 250) + num('spo2min', 'SpO2 minima', 'sc:ALL', '%', a.spo2min, 40, 100) + '</div>' +
       '<div class="f-grid" style="margin-top:10px">' + chk('tube', 'Intubato o sedato (verbale non valutabile: V = 1T)', a.tube) + chk('anticoag', 'Anticoagulanti o antiaggreganti', a.anticoag) + '</div>';
-    if (p === 'TBI') h += '<h4 class="sub" style="margin:16px 0 8px">TC e gravità · trauma cranico ' + ev('sc:TBI') + '</h4><div class="f-grid">' +
+    if (p === 'TBI') h += '<h4 class="sub" style="margin:16px 0 8px">TC e gravità · trauma cranico ' + ev('sc:TBI') + BT.scores.btn('rotterdam') + '</h4><div class="f-grid">' +
       sel('marshall', 'Classificazione di Marshall', 'sc:TBI', ROM.map(function (r, i) { return [i + 1, r]; }), a.marshall) + sel('cist', 'Cisterne basali', 'sc:TBI', [[0, 'normali'], [1, 'compresse'], [2, 'assenti']], a.cist) + '</div><div class="f-grid" style="margin-top:8px">' +
       chk('shift', 'Spostamento della linea mediana > 5 mm', a.shift) + chk('epi', 'Lesione epidurale presente', a.epi) + chk('ivh', 'Sangue intraventricolare o SAH traumatica', a.ivh) + '</div>';
     if (p === 'SAH') h += '<h4 class="sub" style="margin:16px 0 8px">Gravità · emorragia subaracnoidea ' + ev('sc:SAH') + '</h4><div class="f-grid">' + sel('hh', 'Hunt-Hess', 'sc:SAH', range(1, 5), a.hh) + sel('wfns', 'WFNS', 'sc:SAH', range(1, 5), a.wfns) + sel('mfisher', 'Fisher modificato', 'sc:SAH', range(0, 4), a.mfisher) + '</div>';
-    if (p === 'ICH') h += '<h4 class="sub" style="margin:16px 0 8px">ICH score · emorragia intracerebrale ' + ev('sc:ICH') + '</h4><div class="f-grid">' + num('ichVol', 'Volume (ABC/2)', 'sc:ICH', 'cm³', a.ichVol, 0, 400) + '</div><div class="f-grid" style="margin-top:8px">' + chk('ichIvh', 'Emorragia intraventricolare', a.ichIvh) + chk('ichInfra', 'Sede sottotentoriale', a.ichInfra) + '</div>';
+    if (p === 'ICH') h += '<h4 class="sub" style="margin:16px 0 8px">ICH score · emorragia intracerebrale ' + ev('sc:ICH') + BT.scores.btn('ich') + '</h4><div class="f-grid">' + num('ichVol', 'Volume (ABC/2)', 'sc:ICH', 'cm³', a.ichVol, 0, 400) + '</div><div class="f-grid" style="margin-top:8px">' + chk('ichIvh', 'Emorragia intraventricolare', a.ichIvh) + chk('ichInfra', 'Sede sottotentoriale', a.ichInfra) + '</div>';
     if (p === 'ISC') h += '<h4 class="sub" style="margin:16px 0 8px">Gravità · ictus ischemico ' + ev('sc:ISC') + '</h4><div class="f-grid">' + num('nihss', 'NIHSS', 'sc:ISC', '0–42', a.nihss, 0, 42) + num('aspects', 'ASPECTS', 'sc:ISC', '0–10', a.aspects, 0, 10) + '</div>';
     h += '<div class="f-derived" id="a-derived"></div><div class="f-act"><button class="btn primary" id="a-save">Salva quadro d\'ingresso</button><span class="f-msg" id="a-msg" role="status"></span></div></div>';
     host.innerHTML = h;

@@ -3,7 +3,8 @@
   var BT = window.BT;
   BT.hooks = BT.hooks || {};
   BT.hooks.trend = function () { if (BT.trend) BT.trend.render(); };
-  BT.hooks.cruscotto = function () { if (BT.trend) BT.trend.overview(); };
+  var prevC = BT.hooks.cruscotto;
+  BT.hooks.cruscotto = function () { if (BT.trend) BT.trend.overview(); if (prevC) prevC(); };
   if (/[?&]demo/.test(location.search) && !BT.store.cur()) BT.store.makeSample();   // link «?demo»: apre con il caso simulato
   BT.initTrend();
   BT.initArchivio();
@@ -12,6 +13,7 @@
   BT.init();
   BT.flow.refresh();
   var op = location.search.match(/[?&]open=([\w:-]+)/); if (op) BT.openEv(op[1]);   // link diretto a una scheda di letteratura, per esempio ?open=prx
+  var sp = location.search.match(/[?&]score=(\w+)/); if (sp && BT.scores) BT.scores.open(sp[1]);   // link diretto a un punteggio guidato, per esempio ?score=mfisher
   if (/[?&]selftest/.test(location.search)) {
     var s = document.createElement('script'); s.src = 'assets/selftest.js'; document.body.appendChild(s);
   }

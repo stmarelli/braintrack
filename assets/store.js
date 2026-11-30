@@ -12,18 +12,19 @@
     na: [100, 190, 'mEq/L'], temp: [28, 43, '°C'], rass: [-5, 4, ''], cpot: [0, 8, ''],
     map: [20, 200, 'mmHg'], icp: [-10, 120, 'mmHg'], paco2: [10, 120, 'mmHg'], etco2: [5, 100, 'mmHg'],
     e: [1, 4, ''], v: [1, 5, ''], m: [1, 6, ''], npiL: [0, 5, ''], npiR: [0, 5, ''],
-    bis: [0, 100, ''], sr: [0, 100, '%'], sqi: [0, 100, '%'],
+    bis: [0, 100, ''], sr: [0, 100, '%'], sqi: [0, 100, '%'], cox: [-1, 1, ''], coxp: [0, 100, '%'], dur: [1, 20000, 'min'],
     vs: [10, 400, 'cm/s'], vd: [0, 300, 'cm/s'], vm: [10, 300, 'cm/s']
   };
   var KINDS = {
     ghost: ['glu', 'hb', 'spo2', 'pao2', 'na', 'temp', 'rass', 'cpot', 'map', 'icp', 'paco2', 'etco2'],
     gcs: ['e', 'v', 'm', 'npiL', 'npiR'],
     bis: ['bis', 'sr', 'sqi'],
-    tcd: ['vs', 'vd', 'vm']
+    tcd: ['vs', 'vd', 'vm'],
+    co2rx: ['cox', 'coxp', 'icp', 'etco2', 'dur']
   };
   var NAMES = { glu: 'Glicemia', hb: 'Emoglobina', spo2: 'SpO2', pao2: 'PaO2', na: 'Sodio', temp: 'Temperatura', rass: 'RASS',
     cpot: 'CPOT', map: 'MAP', icp: 'ICP', paco2: 'PaCO2', etco2: 'EtCO2', e: 'GCS E', v: 'GCS V', m: 'GCS M', npiL: 'NPi sinistra',
-    npiR: 'NPi destra', bis: 'BIS', sr: 'Rapporto di soppressione', sqi: 'SQI', vs: 'Vs', vd: 'Vd', vm: 'Vm' };
+    npiR: 'NPi destra', bis: 'BIS', sr: 'Rapporto di soppressione', sqi: 'SQI', cox: 'CO2Rx mediano', coxp: '% tempo CO2Rx ≥ 0,25', dur: 'Durata (min)', vs: 'Vs', vd: 'Vd', vm: 'Vm' };
 
   var state = { version: 1, current: null, cases: {} };
 

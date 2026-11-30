@@ -19,6 +19,7 @@ Elenco di tutte le regole che l'app valuta sull'ultima misura di ciascun paramet
 | Doppler ACM, Vm | ≥ 120 cm/s (≥ 200: Attenzione) | Controllare | [Samagh 2019](https://pubmed.ncbi.nlm.nih.gov/31057233/), [Vora 1999](https://pubmed.ncbi.nlm.nih.gov/10371622/) | 120–149 lieve, 150–199 moderato, > 200 grave. |
 | Lindegaard | > 3 (> 6: Attenzione) | Controllare | [Lindegaard 1989](https://pubmed.ncbi.nlm.nih.gov/2683600/), [Samagh 2019](https://pubmed.ncbi.nlm.nih.gov/31057233/) | Distingue vasospasmo da iperemia. |
 | Basilare, Vm | > 70 cm/s (> 85: Attenzione) | Controllare | [Samagh 2019](https://pubmed.ncbi.nlm.nih.gov/31057233/) | > 70 vasospasmo, > 85 moderato-grave (tabella della rassegna). |
+| CO2Rx | mediano < 0,25 (sintesi di una registrazione salvata) | Nota | [Gritti 2026 (CO2Rx)](https://pubmed.ncbi.nlm.nih.gov/41507673/), [Gritti 2025 (CO2Rx)](https://pubmed.ncbi.nlm.nih.gov/40120011/) | Soglia di reattività alla CO2 conservata (≈ 0,25 nel 2026, 0,28 nel 2025). Indice esplorativo. |
 | Dato vecchio | GHOST-CAP più vecchio di 12 h rispetto all'ultima misura | Nota | scelta di progetto | Non è un cut-off di letteratura: è un'impostazione. |
 
 ## Non coperto

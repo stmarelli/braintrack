@@ -21,7 +21,7 @@
   function fmtT(t) { var iso = new Date(t).toISOString(); return 'G' + S.dayOf(iso.slice(0, 16)) + ' ' + iso.slice(11, 16); }
 
   /* freschezza del dato: scelta di progetto (impostabile), non soglia di letteratura */
-  var FRESH = { ghost: 12 * HR, gcs: 12 * HR, bis: 6 * HR, tcd: 24 * HR };
+  var FRESH = { ghost: 12 * HR, gcs: 12 * HR, bis: 6 * HR, tcd: 24 * HR, co2rx: 24 * HR };
 
   /* ---------- calcoli derivati ---------- */
   function gcsTotal(v) { if (v.e === undefined || v.m === undefined) return null; return v.e + (v.v === undefined ? 1 : v.v) + v.m; }
@@ -58,6 +58,10 @@
       { id: 'npi', t: 'NPi destra e sinistra', ev: 'npi', u: '', y: [0, 5], tk: [0, 1, 2, 3, 4, 5], lines: [{ y: 3, label: 'NPi 3', kind: 'warn' }], ref: 'anomalo < 3', dec: 1,
         s: [{ n: 'NPi sx', c: C.a, f: function (e) { return e.v.npiL; }, flag: function (v) { return v < 3 ? 'crit' : null; } },
             { n: 'NPi dx', c: C.b, f: function (e) { return e.v.npiR; }, flag: function (v) { return v < 3 ? 'crit' : null; } }] }
+    ],
+    co2rx: [
+      { id: 'co2rx', t: 'CO2Rx per registrazione', ev: 'co2rx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.25, hi: 0.8, kind: 'ok' }], lines: [{ y: 0.28, label: '0,28', kind: 'ok' }], ref: 'conservato ≥ 0,25–0,28 (CO2Rx mediano di ogni registrazione, dalla Panoramica)',
+        s: [{ n: 'CO2Rx mediano', c: C.c, f: function (e) { return e.v.cox; }, flag: function (v) { return v < 0.25 ? 'warn' : null; } }] }
     ],
     bis: [
       { id: 'bis', t: 'BIS', ev: 'bis', u: '', y: [0, 100], tk: [0, 20, 40, 60, 80, 100], lines: [{ y: 70, label: '70', kind: 'warn' }, { y: 56, label: '56', kind: 'ok' }], ref: '70 = soglia adeguata/inadeguata · 56 = mediana con RASS 0/−3 (studio su pazienti ventilati)',
@@ -155,13 +159,13 @@
         g.p.forEach(function (p) {
           var h = $('#ch-' + p.id); if (!h) return;
           var ch = CH.make(h, { h: p.id === 'gcs' || p.id === 'tvm' || p.id === 'map' ? 170 : 140, x: x, y: p.y, ticks: p.tk, bands: p.bands, lines: p.lines, label: p.t, series: seriesFor(p, g.kind),
-            tf: function (v) { return nf(v, p.dec && p.dec > 1 ? 1 : 0); }, onMove: setCursor, onLeave: function () { setCursor(null); } });
+            tf: function (v) { return nf(v, p.tdec !== undefined ? p.tdec : (p.dec && p.dec > 1 ? 1 : 0)); }, onMove: setCursor, onLeave: function () { setCursor(null); } });
           charts.push({ p: p, ch: ch });
         });
       });
     }
     mount('#tr-ghost', [{ p: PANELS.ghost, kind: 'ghost' }]);
-    mount('#tr-neuro', [{ p: PANELS.gcs, kind: 'gcs' }, { p: PANELS.bis, kind: 'bis' }]);
+    mount('#tr-neuro', [{ p: PANELS.gcs, kind: 'gcs' }, { p: PANELS.bis, kind: 'bis' }, { p: PANELS.co2rx, kind: 'co2rx' }]);
     mount('#tr-tcd', [{ p: tcdPanels(), kind: 'tcd' }]);
     drawAll();
   }
@@ -198,6 +202,7 @@
     h += tile('GCS-P', 'gcs', lastOf('gcs', function (v) { return gcsP(v); }), '', null, 'con pupille', 'gcs', 0);
     h += tile('NPi (min)', 'npi', lastOf('gcs', function (v) { var a = [v.npiL, v.npiR].filter(function (x) { return x !== undefined; }); return a.length ? Math.min.apply(null, a) : null; }), '', function (v) { return v < 3 ? 'crit' : null; }, '≥ 3', 'gcs', 1);
     h += tile('BIS', 'bis', lastOf('bis', g('bis')), '', null, 'vedi nota', 'bis', 0);
+    h += tile('CO2Rx', 'co2rx', lastOf('co2rx', g('cox')), '', function (v) { return v < 0.25 ? 'warn' : null; }, '≥ 0,25', 'co2rx', 2);
     var vm = lastOf('tcd', g('vm'), function (e) { return e.v.vessel === 'ACM'; });
     h += tile('Vm ACM (ultima)', 'tcd_v', vm, 'cm/s', function (v) { return v >= 200 ? 'crit' : v >= 120 ? 'warn' : null; }, '< 120', 'tcd', 0);
     return h;
@@ -235,6 +240,8 @@
     if (ba && ba.v > 70) add(ba.v > 85 ? 'crit' : 'warn', 'Vm basilare ' + nf(ba.v, 0) + ' cm/s (> 70 vasospasmo, > 85 moderato-grave)', ['samagh2019'], 'tcd_v');
     var lgh = lastOf('ghost', function (v) { return v.glu !== undefined || v.na !== undefined || v.map !== undefined ? 1 : null; });
     if (lgh && refT() - lgh.t > FRESH.ghost) add('info', 'Ultimo GHOST-CAP ' + ago(refT() - lgh.t) + ' rispetto all\'ultima misura: valori puntuali che possono essere cambiati', [], 'design:fresh');
+    var cx = lastOf('co2rx', function (v) { return v.cox; });
+    if (cx && cx.v < 0.25) add('info', 'CO2Rx mediano ' + nf(cx.v, 2) + ', sotto ≈ 0,25 (soglia di reattività alla CO2 conservata; indice esplorativo)', ['gritti2026', 'gritti2025'], 'co2rx');
     var rank = { crit: 0, warn: 1, info: 2 };
     return out.sort(function (a, b) { return rank[a.sev] - rank[b.sev]; });
   }
@@ -256,13 +263,14 @@
   }
 
   /* ---------- registro ---------- */
-  var KN = { ghost: 'GHOST-CAP', gcs: 'GCS e pupille', bis: 'BIS', tcd: 'Doppler' };
+  var KN = { ghost: 'GHOST-CAP', gcs: 'GCS e pupille', bis: 'BIS', tcd: 'Doppler', co2rx: 'CO2Rx' };
   function summ(e) {
     var v = e.v, o = [];
     if (e.k === 'ghost') { ['glu', 'hb', 'spo2', 'pao2', 'na', 'temp', 'rass', 'cpot', 'map', 'icp', 'paco2', 'etco2'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var cp = cpp(v); if (cp !== null) o.push('CPP ' + nf(cp)); }
     if (e.k === 'gcs') { var t = gcsTotal(v); if (t !== null) o.push('GCS ' + t + (v.tube ? 'T' : '') + ' (E' + v.e + ' V' + (v.tube ? 'T' : v.v) + ' M' + v.m + ')'); var gp = gcsP(v); if (gp !== null) o.push('GCS-P ' + gp); if (v.pupL) o.push('pupille ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupL] + ' / ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupR] + ' (sx/dx)'); if (v.npiL !== undefined || v.npiR !== undefined) o.push('NPi ' + nf(v.npiL) + ' / ' + nf(v.npiR)); }
     if (e.k === 'bis') { ['bis', 'sr', 'sqi'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); }
     if (e.k === 'tcd') { o.push(v.vessel + ' ' + v.side); ['vs', 'vd', 'vm'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var p = pi(v); if (p !== null) o.push('PI ' + nf(p, 2)); }
+    if (e.k === 'co2rx') { o.push('CO2Rx ' + nf(v.cox, 2)); if (v.coxp !== undefined) o.push('tempo ≥ 0,25: ' + nf(v.coxp, 0) + '%'); if (v.icp !== undefined) o.push('ICP medio ' + nf(v.icp, 1)); if (v.etco2 !== undefined) o.push('EtCO2 medio ' + nf(v.etco2, 1)); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
     return o.join(' · ');
   }
   var showAll = false;
@@ -272,12 +280,13 @@
     if (!showAll) es = es.slice(0, 40);
     host.innerHTML = '<div class="reg-h"><h4>Registro delle misure (' + n + ')</h4>' + (n > 40 ? '<button class="btn" id="reg-more">' + (showAll ? 'Mostra le ultime 40' : 'Mostra tutte') + '</button>' : '') + '</div>' +
       '<div class="reg-w"><table class="reg"><thead><tr><th>Giornata e ora</th><th>Tipo</th><th>Valori</th><th>Chi</th><th></th></tr></thead><tbody>' +
-      es.map(function (e) { return '<tr><td class="mono">' + fmtT(S.parseT(e.t)) + '</td><td>' + KN[e.k] + '</td><td>' + summ(e) + '</td><td class="mono">' + (e.o || '') + '</td><td class="act"><button class="lnk" data-edit="' + e.id + '">Modifica</button><button class="lnk del" data-del="' + e.id + '">Elimina</button></td></tr>'; }).join('') +
+      es.map(function (e) { return '<tr><td class="mono">' + fmtT(S.parseT(e.t)) + '</td><td>' + KN[e.k] + '</td><td>' + summ(e) + '</td><td class="mono">' + (e.o || '') + '</td><td class="act">' + (FORMS[e.k] ? '<button class="lnk" data-edit="' + e.id + '">Modifica</button>' : '') + '<button class="lnk del" data-del="' + e.id + '">Elimina</button></td></tr>'; }).join('') +
       '</tbody></table></div>';
     var m = $('#reg-more'); if (m) m.onclick = function () { showAll = !showAll; renderRegistry(); };
   }
 
   /* ---------- moduli di inserimento ---------- */
+  var SCB = { rass: 'rass', cpot: 'cpot', e: 'gcs', v: 'gcs', m: 'gcs' };
   var FORMS = {
     ghost: [['glu', 'Glicemia', 'mg/dL', 'glu', 1], ['hb', 'Emoglobina', 'g/dL', 'hb', 0.1], ['spo2', 'SpO2', '%', 'o2', 1], ['pao2', 'PaO2', 'mmHg', 'o2', 1], ['na', 'Sodio', 'mEq/L', 'na', 1], ['temp', 'Temperatura', '°C', 'temp', 0.1],
       ['rass', 'RASS', '−5…+4', 'comfort', 1], ['cpot', 'CPOT', '0–8', 'comfort', 1], ['map', 'MAP', 'mmHg', 'map', 1], ['icp', 'ICP (per il CPP)', 'mmHg', 'map', 1], ['paco2', 'PaCO2', 'mmHg', 'paco2', 1], ['etco2', 'EtCO2', 'mmHg', 'paco2', 1]],
@@ -288,7 +297,7 @@
   function formHtml() {
     var h = '<div class="f-top"><label class="f-lab">Giornata di ricovero<input type="number" inputmode="numeric" id="f-d" min="1" max="99" step="1" value="' + defDay() + '"></label><label class="f-lab">Ora<input type="time" id="f-h" value="' + nowHM() + '"></label>' +
       (kind === 'tcd' ? '<label class="f-lab">Lato<select id="f-side"><option value="dx">Destro</option><option value="sx">Sinistro</option></select></label><label class="f-lab">Vaso<select id="f-vessel"><option value="ACM">Arteria cerebrale media</option><option value="ACI">Carotide interna extracranica</option><option value="ACA">Arteria cerebrale anteriore</option><option value="ACP">Arteria cerebrale posteriore</option><option value="BA">Basilare</option></select></label>' : '') + '</div><div class="f-grid">';
-    FORMS[kind].forEach(function (f) { h += '<label class="f-lab"><span class="f-name">' + f[1] + ' ' + ev(f[3]) + '</span><span class="f-in"><input type="number" inputmode="decimal" step="' + f[4] + '" data-k="' + f[0] + '" id="f-' + f[0] + '"><em>' + f[2] + '</em></span></label>'; });
+    FORMS[kind].forEach(function (f) { h += '<label class="f-lab"><span class="f-name">' + f[1] + ' ' + ev(f[3]) + (SCB[f[0]] ? BT.scores.btn(SCB[f[0]]) : '') + '</span><span class="f-in"><input type="number" inputmode="decimal" step="' + f[4] + '" data-k="' + f[0] + '" id="f-' + f[0] + '"><em>' + f[2] + '</em></span></label>'; });
     if (kind === 'gcs') {
       h += '<label class="f-lab chk"><input type="checkbox" id="f-tube"> Intubato (verbale non valutabile: V = 1T)</label>' +
         '<label class="f-lab"><span class="f-name">Pupilla sinistra ' + ev('npi') + '</span><select id="f-pupL"><option value="u">non valutata</option><option value="r">reattiva</option><option value="n">non reattiva</option></select></label>' +
@@ -331,7 +340,7 @@
     var m = $('#f-msg'); if (m) m.textContent = was ? 'Modifica salvata.' : 'Misura aggiunta.';
   }
   function startEdit(id) {
-    var c = S.cur(), e = c.entries.filter(function (x) { return x.id === id; })[0]; if (!e) return;
+    var c = S.cur(), e = c.entries.filter(function (x) { return x.id === id; })[0]; if (!e || !FORMS[e.k]) return;
     editing = id; kind = e.k; renderForm();
     $('#f-d').value = S.dayOf(e.t); $('#f-h').value = S.hmOf(e.t);
     Object.keys(e.v).forEach(function (k) {

@@ -1,6 +1,6 @@
 # BrainTrack
 
-Strumento personale di supporto al monitoraggio del paziente neuro-rianimatorio: inserimento dei parametri veri giorno per giorno (GHOST-CAP, GCS e pupille, BIS, Doppler transcranico), quadro d'ingresso con scale di gravità calcolate (GCS-P, Rotterdam, ICH score), trend con fasce di riferimento, elenco «da guardare» con soglie e fonti, calcoli (CPP, Vm, PI, Lindegaard, gradiente PaCO2−EtCO2), PV index e letteratura su ogni elemento. I riferimenti sono cercati su PubMed e rimandano alla loro scheda.
+Strumento personale di supporto al monitoraggio del paziente neuro-rianimatorio: inserimento dei parametri veri giorno per giorno (GHOST-CAP, GCS e pupille, BIS, Doppler transcranico), quadro d'ingresso con scale di gravità calcolate (GCS-P, Rotterdam, ICH score), **punteggi guidati** (RASS, CPOT, GCS, Hunt-Hess, WFNS, Fisher modificato, Marshall, Rotterdam, ICH score, ASPECTS) con definizioni, scelta a un clic e link a immagini, **CO2Rx** (correlazione mobile ICP–EtCO2) con grafico, mappa ICP × EtCO2 e valutazione, trend con fasce di riferimento, elenco «da guardare» con soglie e fonti, calcoli (CPP, Vm, PI, Lindegaard, gradiente PaCO2−EtCO2), PV index e letteratura su ogni elemento. I riferimenti sono cercati su PubMed e rimandano alla loro scheda.
 
 Non è un dispositivo medico, non è validato e non sostituisce il giudizio clinico. Nessuna soglia modifica da sola una terapia: l'app segnala e mostra le fonti.
 
@@ -23,12 +23,14 @@ Senza backup né archivio online, cancellando i dati del browser o cambiando dis
 
 Per iniziare: dalla **Mappa** crea il caso con un clic («Inizia da qui»: codice anonimo già proposto e patologia), poi segui i passi indicati in alto in ogni scheda (caso, ammissione, misure, panoramica). Dai nodi della mappa un pulsante porta direttamente al modulo dove inserire quei dati. L'indicatore del caso in uso è sempre visibile in intestazione.
 
-Schede: **Mappa** (come si collegano fonti, calcoli e schermate), **Ammissione** (quadro d'ingresso e scale), **Trend** (casi, inserimento, grafici, registro), **Cruscotto** (parametri veri, «da guardare», ultimi valori), **PV index**, **Letteratura**, **Archivio**, **Tappe**. Il pulsante **i** accanto a ogni parametro apre metodica di misurazione, cut-off ed evidenza con le fonti. Link utili: `?demo` apre con un caso simulato, `?open=prx` apre direttamente la letteratura di un elemento.
+Schede: **Mappa** (come si collegano fonti, calcoli e schermate), **Ammissione** (quadro d'ingresso e scale), **Trend** (casi, inserimento, grafici, registro), **Cruscotto** (parametri veri, «da guardare», ultimi valori), **PV index**, **Letteratura**, **Archivio**, **Tappe**. Il pulsante **i** accanto a ogni parametro apre metodica di misurazione, cut-off ed evidenza con le fonti. Link utili: `?demo` apre con un caso simulato, `?cxdemo` apre il CO2Rx già calcolato su dati simulati, `?score=mfisher` apre un punteggio guidato, `?open=prx` apre direttamente la letteratura di un elemento.
 
 ## Struttura del repository
 
 - `index.html`: pagina unica. `assets/`: `app.js` (mappa, cruscotto d'esempio, PV index, letteratura), `trend.js` e `charts.js` (inserimento, grafici, avvisi), `admission.js` (quadro d'ingresso), `store.js` (archivio locale, unione, import/export), `sync.js` (file, archivio online cifrato, installazione), `evidence.js` (pannello della letteratura), `data.js` (riferimenti ed evidenza, generato), `fonts/` (font con licenza OFL, incorporati: nessuna richiesta a servizi esterni).
 - `sw.js`, `manifest.webmanifest`, icone: servono per installarla e usarla offline.
+- `assets/co2rx.js`: lettura dei file di ICP ed EtCO2 (colonne riconosciute da sole, date non salvate), calcolo del CO2Rx con la pipeline pubblicata, grafici. `assets/scores.js`: punteggi guidati.
+- `docs/Punteggi_e_fonti.md`: definizioni, fonti e link di ogni punteggio.
 - `docs/Regole_da_guardare.md`: tutte le regole di avviso con soglie, testo e fonti, per la revisione.
 - `tests/mock_github.py`: finto server GitHub per provare la sincronizzazione senza toccare GitHub.
 

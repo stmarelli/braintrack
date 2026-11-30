@@ -48,6 +48,10 @@ const NODES=[
  lead:`Il PRx è la correlazione mobile tra pressione arteriosa media e ICP. Valori positivi: l'ICP segue la pressione, autoregolazione alterata. Valori attorno a zero o negativi: reattività conservata. Il CPPopt è il CPP a cui il PRx è più basso, cercato su una finestra di alcune ore.`,
  lt:'Come lo calcoliamo',list:[`Implementazione tipica: 30 medie consecutive a 10 s (5 minuti), aggiornata ogni minuto. Da fissare insieme`,`Soglie di letteratura tra 0,05 e 0,25: indicazioni, non cut-off assoluti`,`Uscite: andamento, % di tempo con PRx > 0,25, curva PRx-CPP, CPPopt, distanza CPP − CPPopt, limiti di autoregolazione`],
  note:`Dipende dalla qualità dell'ABP e dall'allineamento degli orologi. I segmenti con artefatti o con drenaggio aperto vanno esclusi prima della correlazione.`},
+{id:'co2rx',col:'calc',t:`CO2Rx`,sub:`ICP + EtCO2`,st:'nuovo',tab:'cruscotto',
+ lead:`Correlazione mobile tra ICP ed EtCO2 su 60 minuti: positiva se l'ICP segue la CO2 (reattività alla CO2 conservata), vicina a zero o negativa se è alterata. Nel Cruscotto carichi i file di ICP ed EtCO2 e vedi andamento, mappa ICP × EtCO2 e valutazione.`,
+ lt:'Come lo calcoliamo',list:[`Dati a circa 5 minuti ricampionati al minuto, media mobile di 10 minuti, finestra di 60 minuti`,`Soglie di letteratura: 0,28 (Gritti 2025) e ≈ 0,25 (Gritti 2026)`,`Uscite: andamento, % di tempo sopra soglia, mediana e IQR, mappa ICP × EtCO2 e sintesi per registrazione nei trend`],
+ note:`Indice esplorativo, non validato prospetticamente. Serve l'EtCO2 oltre all'ICP: con la sola pressione arteriosa si calcola il PRx, non il CO2Rx.`},
 {id:'cox',col:'calc',t:`COx e Mx`,sub:`NIRS o Doppler + ABP`,st:'dati',
  lead:`Stessa logica del PRx con segnali diversi: il COx correla rSO2 (NIRS) e pressione arteriosa media, il Mx correla la velocità media di flusso al Doppler e la pressione.`,
  note:`Il Mx richiede una registrazione Doppler continua, non la misura puntuale di routine. Senza NIRS e senza registrazioni continue il modulo non serve.`},
@@ -100,6 +104,7 @@ const NODES=[
 const BY={}; NODES.forEach(n=>BY[n.id]=n);
 const EDGES=[
  ['ingresso','gravita'],
+ ['cerelink','co2rx'],['monitor','co2rx'],['co2rx','v_pan'],['co2rx','v_aut'],
  ['cerelink','dose'],['cerelink','lundberg'],['cerelink','prx'],['cerelink','pvi'],
  ['monitor','dose'],['monitor','prx'],['monitor','cox'],['monitor','ghost'],
  ['nirs','cox'],

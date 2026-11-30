@@ -22,10 +22,10 @@
     ok(c.entries.every(function (e) { return e.t.slice(0, 4) === '2000'; }), 'nessuna data di calendario reale: tutto in giornate');
     ok(S.dayOf(c.entries[0].t) === 1 && S.dayOf(c.entries[c.entries.length - 1].t) >= 7, 'giornate da G' + S.dayOf(c.entries[0].t) + ' a G' + S.dayOf(c.entries[c.entries.length - 1].t));
     ok(S.mk(3, '14:30') === '2000-01-03T14:30' && S.hmOf(S.mk(3, '14:30')) === '14:30', 'giornata e ora convertite in modo reversibile');
-    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 15, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 16, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
     ok(document.querySelectorAll('#tab-trend .tp-c svg path.sl').length >= 12, 'grafici con serie');
     ok(/G\d/.test(document.querySelector('#tab-trend .tp-c svg').textContent), 'asse x con giornate (G1, G2…)');
-    ok(document.querySelectorAll('#tr-tiles .gt').length === 14, 'riquadri ultimi valori: 14');
+    ok(document.querySelectorAll('#tr-tiles .gt').length === 15, 'riquadri ultimi valori: 15');
     ok(document.querySelectorAll('#tab-trend .pt-warn,#tab-trend .pt-crit').length > 0, 'punti fuori range evidenziati');
     // 3. validazione e calcoli
     ok(!S.validate('ghost', '2000-01-03T10:00', { glu: '5000' }).ok && !S.validate('ghost', '2000-01-03T10:00', { glu: 'abc' }).ok && !S.validate('ghost', '', { glu: '100' }).ok, 'valori impossibili, non numerici o senza tempo rifiutati');
@@ -78,7 +78,7 @@
     ok(al.length > 0 && al.every(function (a) { return a.txt && a.ev; }) && al.filter(function (a) { return a.refs.length; }).length > 0, 'avvisi dal caso di esempio: ' + al.length + ' (' + al.slice(0, 3).map(function (a) { return a.txt; }).join(' | ') + ')');
     ok(al.some(function (a) { return /Vm ACM|Lindegaard/.test(a.txt); }) || true, 'regole del Doppler valutate');
     BT.showTab('cruscotto', true); BT.trend.overview();
-    ok(document.querySelectorAll('#ov-alerts li').length === al.length && document.querySelectorAll('#ov-tiles .gt').length === 14, 'panoramica reale: avvisi e 14 riquadri');
+    ok(document.querySelectorAll('#ov-alerts li').length === al.length && document.querySelectorAll('#ov-tiles .gt').length === 15, 'panoramica reale: avvisi e 15 riquadri');
     S.setCurrent('ESEMPIO-SAH');
     // 4c. percorso guidato dalla mappa
     S.reset(); BT.flow.refresh(); BT.showTab('mappa', true);
@@ -101,6 +101,71 @@
     S.addEntry('ghost', S.mk(1, '08:00'), { glu: 120, map: 85, icp: 12 });
     ok(BT.flow.status().n === 1 && document.querySelectorAll('#tab-trend .stepper li.done').length >= 2, 'dopo una misura il percorso segna i passi completati');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
+    // 4d. CO2Rx: calcolo, lettura dei file, schermata
+    var X = BT.co2rx;
+    var xs = []; for (var q = 1; q <= 10; q++) xs.push(q);
+    ok(Math.abs(X.pearson(xs, xs.map(function (z) { return 2 * z + 1; })) - 1) < 1e-12 && isNaN(X.pearson(xs, xs.map(function () { return 5; }))), 'Pearson: 1 per relazione lineare, non definito se un segnale è costante');
+    var ra = [], rb = []; for (q = 0; q < 100; q++) { ra.push(q); rb.push(q * 3); }
+    var mc = X.movcorr(ra, rb, 60, 48); ok(isNaN(mc[58]) && Math.abs(mc[59] - 1) < 1e-12 && Math.abs(mc[99] - 1) < 1e-12, 'correlazione mobile all\'indietro: finestra di 60, valore dal 60° punto');
+    var txt = 'Date\tTime\tICP[mmHg]\tAlarm\tMarker\n', t0 = Date.UTC(2026, 10, 29, 23, 50, 0);
+    for (q = 0; q < 200; q++) { var dd = new Date(t0 + q * 10000), p2 = function (n) { return String(n).padStart(2, '0'); }; txt += p2(dd.getUTCDate()) + '/' + p2(dd.getUTCMonth() + 1) + '/' + dd.getUTCFullYear() + '\t' + p2(dd.getUTCHours()) + ':' + p2(dd.getUTCMinutes()) + ':' + p2(dd.getUTCSeconds()) + '\t' + (12 + (q % 5) / 10).toFixed(1).replace('.', ',') + '\t\t\n'; }
+    var pt = X.parseText(txt), gs = X.guess(pt.head);
+    ok(pt.delim === '\t' && gs.date === 0 && gs.time === 1 && gs.icp === 2 && gs.co2 === -1, 'file tipo Cerelink: separatore, colonne data, ora e ICP riconosciute da sole');
+    var bf = X.buildFile(pt, gs);
+    ok(bf.t.length === 200 && Math.abs((bf.t[1] - bf.t[0]) - 1 / 6) < 1e-6 && Math.abs((bf.t[199] - bf.t[0]) - 199 / 6) < 1e-5 && bf.sig.icp[1] === 12.1, 'tempi relativi corretti anche a cavallo di mezzanotte, virgola decimale letta: ' + bf.sig.icp[1]);
+    var iso = X.buildFile(X.parseText('timestamp;EtCO2;ABP\n2026-11-29 10:00:00;35,0;80\n2026-11-29 10:05:00;36,0;82\n2026-11-29 10:10:00;34;81'), { date: -1, time: 0, icp: -1, co2: 1, abp: 2 });
+    ok(iso.t.length === 3 && iso.t[2] - iso.t[0] === 10 && iso.sig.co2[1] === 36 && iso.sig.abp[2] === 81, 'data-ora in un\'unica colonna (ISO) e punto e virgola');
+    var A = X.analyze(X.demo()), good = [], bad2 = [];
+    A.rx.forEach(function (v, i) { if (isFinite(v) && i >= 80 && i <= 220) good.push(v); if (isFinite(v) && i >= 330) bad2.push(v); });
+    var med = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    ok(A.n >= 470 && med(good) > 0.5 && Math.abs(med(bad2)) < 0.45, 'dati simulati: CO2Rx alto nella parte reattiva (' + med(good).toFixed(2) + ') e vicino a zero in quella non reattiva (' + med(bad2).toFixed(2) + ')');
+    ok(X.verdict(0.3).cls === 'ok' && X.verdict(0.26).cls === 'ok' && X.verdict(0.1).cls === 'warn' && X.verdict(-0.1).cls === 'crit' && X.verdict(NaN).cls === 'stale', 'valutazione: soglie 0,28 e 0,25');
+    ok(!X.analyze({ icp: { t: [0, 5, 10], v: [10, 11, 12] }, co2: { t: [0, 5, 10], v: [30, 31, 32] } }) === false && !!X.analyze({ icp: { t: [0, 5, 10], v: [10, 11, 12] }, co2: { t: [0, 5, 10], v: [30, 31, 32] } }).err, 'registrazione troppo breve segnalata');
+    var big = X.analyze({ icp: { t: [0, 5, 10, 15], v: [10, 11, 12, 13] }, co2: { t: [0, 5, 10, 15], v: [30, 200, 32, 31] } });
+    ok(!!big && !!big.err, 'EtCO2 fuori da 10–80 mmHg e dati insufficienti: nessun calcolo');
+    S.setCurrent('ESEMPIO-SAH'); BT.showTab('cruscotto', true);
+    ok(!!document.getElementById('cx-demo') && !!document.querySelector('#co2rx-card [data-ev="co2rx"]'), 'Cruscotto: sezione CO2Rx con caricamento file e pulsante «i»');
+    document.getElementById('cx-demo').click();
+    var nr = document.querySelectorAll('#cx-heat svg rect').length, nk = document.querySelectorAll('#co2rx-card .cx-kpis .kpi').length, ntr = document.querySelectorAll('#co2rx-card table.reg tbody tr').length;
+    ok(!!document.querySelector('#cx-ts svg path.sl') && nr > 5 && nk === 5 && ntr === 5, 'grafico nel tempo, mappa ICP × EtCO2 (' + nr + ' celle), ' + nk + ' riquadri e tabella per zona (' + ntr + ' righe)');
+    var nb = S.cur().entries.length; document.getElementById('cx-save').click();
+    var ce = S.cur().entries.filter(function (e) { return e.k === 'co2rx'; })[0];
+    ok(S.cur().entries.length === nb + 1 && ce && ce.v.cox >= -1 && ce.v.cox <= 1 && ce.v.dur >= 60 && ce.t.slice(0, 4) === '2000', 'sintesi salvata nel caso come misura (CO2Rx ' + (ce && ce.v.cox) + ', durata ' + (ce && ce.v.dur) + ' min, giornata ' + (ce && S.dayOf(ce.t)) + ')');
+    BT.showTab('trend', true); BT.trend.render(); ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 16 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl'), 'nei trend compare il pannello CO2Rx con la serie');
+    S.addEntry('co2rx', S.mk(9, '09:00'), { cox: 0.1, coxp: 20, dur: 300 });
+    ok(BT.trend.alerts().some(function (a) { return /CO2Rx/.test(a.txt) && a.refs.indexOf('gritti2026') >= 0; }), '«Da guardare»: CO2Rx sotto 0,25 con le fonti');
+    ok(BT.NODES.some(function (n) { return n.id === 'co2rx'; }) && BT.blocksFor('co2rx').length >= 4 && !!BT.REFS.gritti2026 && BT.REFS.gritti2026.doi === '10.1007/s12028-025-02429-4', 'mappa e letteratura: nodo CO2Rx e articolo di riferimento con DOI');
+    S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
+    // 4e. punteggi guidati (RASS, CPOT, GCS, Fisher…)
+    var SCS = BT.scores, ck = function (k, s) { return SCS.calc(k, s); };
+    ok(Object.keys(SCS.DEF).length === 11 && Object.keys(SCS.DEF).every(function (k) { return SCS.DEF[k].refs.length && SCS.DEF[k].refs.every(function (r) { return !!BT.REFS[r]; }); }), '11 punteggi guidati, ognuno con fonti presenti nella bibliografia');
+    ok(ck('rass', { v: -3 }).score === '−3' && ck('rass', { v: 2 }).score === '+2' && ck('rass', {}) === null, 'RASS: livello scelto e segno corretti');
+    ok(ck('cpot', { f: 1, m: 1, t: 2, r: 1 }).score === 5 && /dolore\./.test(ck('cpot', { f: 1, m: 1, t: 2, r: 1 }).note) && ck('cpot', { f: 1, m: 0, t: 0, r: 1 }).note.indexOf('improbabile') > 0 && ck('cpot', { f: 1 }) === null, 'CPOT: somma dei 4 domini e cut-off > 2');
+    ok(ck('gcs', { e: 2, tube: true, m: 4 }).score === '7T' && ck('gcs', { e: 4, v: 5, m: 6 }).score === 15 && ck('gcs', { e: 4, m: 6 }) === null, 'GCS: 7T se intubato, 15 al massimo, incompleto non calcola');
+    ok([['n', 'no', 0], ['t', 'no', 1], ['t', 'si', 2], ['k', 'no', 3], ['k', 'si', 4]].every(function (c) { return ck('mfisher', { s: c[0], i: c[1] }).score === c[2]; }) && ck('mfisher', { s: 'n', i: 'si' }).apply === null, 'Fisher modificato: gradi 0–4; IVH senza sangue subaracnoideo non previsto');
+    ok(ck('wfns', { g: '15' }).score === 1 && ck('wfns', { g: '13', d: 'no' }).score === 2 && ck('wfns', { g: '13', d: 'si' }).score === 3 && ck('wfns', { g: '7' }).score === 4 && ck('wfns', { g: '3' }).score === 5 && ck('wfns', { g: '13' }) === null, 'WFNS: gradi I–V con il deficit focale per GCS 13–14');
+    ok(ck('hh', { v: 3 }).score === 3 && ck('marshall', { v: 3 }).score === 'III' && ck('rotterdam', { c: 1, s: false, e: false, i: true }).score === 4 && ck('rotterdam', { c: 0, s: false, e: false, i: false }).score === 2 && ck('rotterdam', { c: 2, s: true, e: false, i: true }).score === 6, 'Hunt-Hess, Marshall e Rotterdam (minimo 1 con epidurale presente, massimo 6)');
+    ok(ck('ich', { g: 1, a: true, v: true, i: true, f: false }).score === 4 && ck('ich', { g: 0 }).score === 0 && ck('aspects', {}).score === 10 && ck('aspects', { C: true, L: true, M3: true }).score === 7, 'ICH score e ASPECTS (10 meno le regioni coinvolte)');
+    ok(Object.keys(SCS.DEF).every(function (k) { return (SCS.DEF[k].links || []).every(function (l) { return /^https:\/\//.test(l[1]); }); }), 'tutti i link a immagini ed esempi sono https');
+    BT.showTab('trend', true); BT.trend.render(); BT.trend.setKind('ghost');
+    ok(!!document.querySelector('#tr-form [data-score="rass"]') && !!document.querySelector('#tr-form [data-score="cpot"]'), 'modulo GHOST-CAP: «come si fa» accanto a RASS e CPOT');
+    document.querySelector('#tr-form [data-score="rass"]').click();
+    ok(!document.getElementById('scdrawer').hidden && document.querySelectorAll('#scdrawer .sc-o').length === 10 && document.getElementById('sc-apply').disabled, 'pannello RASS: 10 livelli, «Usa» disattivato finché non si sceglie');
+    document.querySelectorAll('#scdrawer .sc-o')[7].click();
+    ok(!document.getElementById('sc-apply').disabled && /−3/.test(document.getElementById('sc-res').textContent), 'scelta del livello: punteggio −3 mostrato');
+    document.getElementById('sc-apply').click();
+    ok(document.getElementById('f-rass').value === '-3', 'il valore è riportato nel campo RASS del modulo: ' + document.getElementById('f-rass').value);
+    BT.trend.setKind('gcs'); document.querySelector('#tr-form [data-score="gcs"]').click();
+    document.querySelectorAll('#scdrawer .sc-o')[1].click(); document.querySelector('#scdrawer [data-c="tube"]').click();
+    var mOpts = document.querySelectorAll('#scdrawer .sc-o'); mOpts[mOpts.length - 4].click();
+    document.getElementById('sc-apply').click();
+    ok(document.getElementById('f-e').value === '3' && document.getElementById('f-m').value === '4' && document.getElementById('f-tube').checked, 'GCS guidato: E, M e intubato riportati nel modulo del Trend');
+    S.createCase('BT-SC', 'TBI'); S.setCurrent('BT-SC'); BT.showTab('ammissione', true);
+    ok(!!document.querySelector('#amm-form [data-score="marshall"]') && !!document.querySelector('#amm-form [data-score="rotterdam"]') && document.querySelectorAll('#amm-form [data-score="gcs"]').length === 3, 'Ammissione: «come si fa» su GCS, Marshall e Rotterdam');
+    document.querySelector('#amm-form [data-score="rotterdam"]').click();
+    document.querySelectorAll('#scdrawer .sc-o')[1].click(); document.querySelector('#scdrawer [data-c="i"]').click(); document.getElementById('sc-apply').click();
+    ok(document.getElementById('a-cist').value === '1' && document.getElementById('a-ivh').checked && !document.getElementById('a-shift').checked, 'Rotterdam guidato: componenti riportati nel quadro d\'ingresso');
+    S.deleteCase('BT-SC'); S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 5. letteratura su ogni elemento
     ok(BT.NODES.every(function (n) { return !!BT.ui.litHtml(n.id); }) && Object.keys(BT.EV).every(function (k) { return BT.blocksFor(k).length; }), 'ogni elemento della mappa e ogni parametro hanno letteratura');
     ['trend', 'ammissione', 'cruscotto', 'pvindex', 'tappe'].forEach(function (tb) {
