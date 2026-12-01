@@ -1,4 +1,4 @@
-/* BrainTrack: mappa dei dati, ammissione, cruscotto di esempio, PV index, letteratura e tappe. */
+/* BrainTrack: mappa dei dati, ammissione, cruscotto di esempio, PV index e letteratura. */
 
 (function(){
 const BT=window.BT;
@@ -38,15 +38,15 @@ const NODES=[
 {id:'gravita',col:'calc',t:`Gravità d'ingresso`,sub:`scale per patologia`,st:'nuovo',tab:'ammissione',
  lead:`Calcola le scale dai dati del quadro d'ingresso e le riassume in un'etichetta che resta visibile sul letto.`,
  lt:'Scale previste',list:[`TBI: Marshall, Rotterdam, GCS-P, modelli IMPACT e CRASH`,`SAH: Hunt-Hess, WFNS, Fisher modificato`,`ICH: ICH score`,`Ictus ischemico: NIHSS, ASPECTS`]},
-{id:'dose',col:'calc',t:`CPP, tempo sopra soglia, dose`,sub:`ICP + ABP`,st:'script',
- lead:`CPP = MAP − ICP, al minuto. Per l'ICP il tempo sopra soglia e la dose (area sopra la soglia, in mmHg·ore) per blocchi di ore sono già calcolati dai tuoi script: soglia 22 mmHg, blocchi da 6 ore.`,
+{id:'dose',col:'calc',t:`CPP, tempo sopra soglia, dose`,sub:`ICP + ABP`,st:'nuovo',tab:'cruscotto',
+ lead:`CPP = MAP − ICP, al minuto. Per l'ICP il tempo sopra soglia e la dose (area sopra la soglia, in mmHg·ore) per blocchi di 6 ore allineati all'orologio, con soglia a scelta tra 18, 20 e 22 mmHg: nel Cruscotto carichi i file dei monitor e li vedi nello stesso grafico di ICP, pressione, PRx e CO2Rx.`,
  note:`Soglia di ICP e target di CPP sono impostazioni per patologia: nella SAH e nella ICH non sono necessariamente quelle del TBI.`},
 {id:'lundberg',col:'calc',t:`Onde di Lundberg A e B`,sub:`solo ICP`,st:'script',
  lead:`Onde B: filtro passa-banda 0,5–2 cicli/min, ampiezza per epoche da 10 minuti e test di ritmicità. Onde A: episodi di ICP elevato e sostenuto.`,
  note:`Con letture a 10 s le onde C non sono valutabili. Con la forma d'onda ad alta frequenza si potrebbero aggiungere ampiezza del polso e RAP.`},
-{id:'prx',col:'calc',t:`PRx e CPPopt`,sub:`ICP + ABP`,st:'nuovo',
+{id:'prx',col:'calc',t:`PRx e CPPopt`,sub:`ICP + ABP`,st:'nuovo',tab:'cruscotto',
  lead:`Il PRx è la correlazione mobile tra pressione arteriosa media e ICP. Valori positivi: l'ICP segue la pressione, autoregolazione alterata. Valori attorno a zero o negativi: reattività conservata. Il CPPopt è il CPP a cui il PRx è più basso, cercato su una finestra di alcune ore.`,
- lt:'Come lo calcoliamo',list:[`Implementazione tipica: 30 medie consecutive a 10 s (5 minuti), aggiornata ogni minuto. Da fissare insieme`,`Soglie di letteratura tra 0,05 e 0,25: indicazioni, non cut-off assoluti`,`Uscite: andamento, % di tempo con PRx > 0,25, curva PRx-CPP, CPPopt, distanza CPP − CPPopt, limiti di autoregolazione`],
+ lt:'Come lo calcoliamo',list:[`Nell'app: 30 medie consecutive a 10 s (5 minuti), un valore al minuto; CPPopt su finestra di 4 ore, ricalcolato ogni 5 minuti`,`Soglie di letteratura tra 0,05 e 0,25: indicazioni, non cut-off assoluti`,`Uscite: andamento, % di tempo con PRx > 0,25, curva PRx-CPP, CPPopt, distanza CPP − CPPopt, limiti di autoregolazione`],
  note:`Dipende dalla qualità dell'ABP e dall'allineamento degli orologi. I segmenti con artefatti o con drenaggio aperto vanno esclusi prima della correlazione.`},
 {id:'co2rx',col:'calc',t:`CO2Rx`,sub:`ICP + EtCO2`,st:'nuovo',tab:'cruscotto',
  lead:`Correlazione mobile tra ICP ed EtCO2 su 60 minuti: positiva se l'ICP segue la CO2 (reattività alla CO2 conservata), vicina a zero o negativa se è alterata. Nel Cruscotto carichi i file di ICP ed EtCO2 e vedi andamento, mappa ICP × EtCO2 e valutazione.`,
@@ -58,6 +58,9 @@ const NODES=[
 {id:'pvi',col:'calc',t:`PV index`,sub:`bolo + ICP`,st:'nuovo',tab:'pvindex',
  lead:`Dal bolo di volume: PVI = ΔV / log10(Pp / P0), con P0 ICP basale e Pp picco dopo il bolo. Da qui si ricavano elastanza e compliance. Lo schema interattivo è nella scheda «PV index».`,
  note:`Con letture a 10 s il picco dopo il bolo può sfuggire. Servono i valori al secondo oppure il picco letto sul monitor e inserito a mano.`},
+{id:'p2p1',col:'calc',t:`P2/P1 · onda ICP`,sub:`forma d'onda Codman`,st:'nuovo',tab:'onda',
+ lead:`Dalla forma d'onda dell'ICP si ricavano i picchi della pulsazione (P1, P2, P3) e il rapporto P2/P1, indice di compliance intracranica: sotto 1 normale, da 1,2 in su compliance ridotta nelle soglie della letteratura. Nella scheda «Onda ICP» carichi il file del Codman e correggi i marcatori a mano.`,
+ note:`Le soglie vengono da studi con sensore non invasivo: sulla forma d'onda invasiva sono un'estensione. Servono campioni a 25 Hz o più.`},
 {id:'tcd',col:'calc',t:`Indici Doppler`,sub:`Vs · Vd · Vm`,st:'nuovo',
  lead:`Da velocità sistolica, diastolica e media: indice di pulsatilità PI = (Vs − Vd) / Vm, indice di resistenza, rapporto di Lindegaard (ACM / ACI extracranica) per il vasospasmo, asimmetria tra i lati.`,
  lt:'Come lo trattiamo',list:[`Ogni misura è legata a vaso, lato e profondità`,`Andamento nel tempo per vaso, non solo l'ultimo valore`,`Lindegaard resta il riferimento nella SAH (soglie classiche 3 e 6)`]},
@@ -117,7 +120,7 @@ const EDGES=[
  ['lundberg','v_trac'],['lundberg','v_comp'],
  ['prx','v_pan'],['prx','v_trac'],['prx','v_aut'],
  ['cox','v_aut'],
- ['pvi','v_comp'],
+ ['pvi','v_comp'],['monitor','p2p1'],['p2p1','v_comp'],['p2p1','v_pan'],
  ['tcd','v_neu'],
  ['neuro','v_neu'],['neuro','v_pan'],
  ['ghost','v_gh'],['ghost','v_pan'],
@@ -410,10 +413,10 @@ $('#t-now').addEventListener('click',function(){moveCursor(N-1);});
 
 /* ---------- PV index ---------- */
 const FLOW=[
- ['1 · Basale',`Si registra <code>P0</code>, l'ICP stabile prima del bolo. L'app può leggerlo dalla traccia all'ora indicata.`],
- ['2 · Bolo',`Si inserisce <code>ΔV</code> in mL (aggiunta o prelievo) e l'ora della manovra.`],
- ['3 · Picco',`<code>Pp</code> è il massimo raggiunto dall'ICP dopo il bolo. Con letture a 10 s può sfuggire: meglio il picco letto sul monitor.`],
- ['4 · Calcolo',`<code>PVI = ΔV / log10(Pp / P0)</code>, poi elastanza e compliance, a fianco di ICP e PRx del momento.`]
+ ['1 · Basale',`Si registra <code>P0</code>, l'ICP stabile prima del bolo, letto sul monitor.`],
+ ['2 · Bolo',`Di solito 2 mL dalla DVE: si inserisce <code>ΔV</code> in mL e l'ora della manovra.`],
+ ['3 · Picco',`<code>Pp</code> è il massimo raggiunto dall'ICP dopo il bolo: meglio il picco letto sul monitor, perché con letture a 10 s può sfuggire.`],
+ ['4 · Calcolo',`<code>PVI = ΔV / log10(Pp / P0)</code>, poi elastanza e compliance. La misura si salva nel caso e compare nei trend.`]
 ];
 $('#flow').innerHTML=FLOW.map(function(x){return `<div class="fstep"><b>${x[0]}</b><span>${x[1]}</span></div>`;}).join('');
 function pvVals(){return{pvi:+$('#pvi').value,p0:+$('#p0').value,dv:+$('#dv').value,log:$('#logy').checked};}
@@ -465,23 +468,8 @@ $('#b-show').addEventListener('click',function(){
   $('#pvi').value=clamp(Math.round(pvi),5,50); $('#p0').value=clamp(Math.round(+$('#b-p0').value),4,30); updPV();
 });
 
-/* ---------- tappe ---------- */
-const SEV={'Online e trend manuali':'design:ident','Dati e qualità':'dati','Traccia, CPP e dose':'dose','PRx e CPPopt':'prx','Ammissione e gravità':'gravita','Esami al letto':'neuro','GHOST-CAP ed emogas':'ghost','Terapie e intensità':'til','Moduli opzionali e report':'report'};
-const STEPS=[
- ['Online e trend manuali',`App sul web (GitHub Pages) con inserimento e trend multi-giorno di GHOST-CAP, GCS, BIS e Doppler, con letteratura su ogni elemento. I dati restano nel browser.`,`Fatto in questa versione: da provare e correggere insieme.`,true],
- ['Dati e qualità',`Import Cerelink più pressione arteriosa sullo stesso orologio, controlli di qualità, griglia a 10 s e mediane a 1 minuto.`,`Un file di esempio con ABP (ed EtCO2) dallo stesso letto di Cerelink. Se possibile, anche un esempio delle centraline.`,true],
- ['Traccia, CPP e dose',`La traccia multi-segnale con soglia e CPP, più i calcoli dei tuoi script (dose, onde A e B) portati dentro l'app.`,`Niente di nuovo: riuso degli script R che hai già.`,true],
- ['PRx e CPPopt',`Autoregolazione continua, curva PRx-CPP, CPPopt e distanza da esso.`,`Finestre e soglie che preferisci usare, con la letteratura di riferimento.`,false],
- ['Ammissione e gravità',`Scheda per patologia con Marshall, GCS sul territorio, Hunt-Hess e le altre scale, più l'etichetta di gravità sul letto.`,`L'elenco dei campi che vuoi davvero compilare: meglio pochi e sempre completi.`,false],
- ['Esami al letto',`GCS, pupillometria, Doppler e PV index con i grafici nel tempo.`,`Il protocollo di reparto per il PV index e le misure Doppler di routine.`,false],
- ['GHOST-CAP ed emogas',`Semaforo sistemico con la freschezza del dato.`,`Gli intervalli di reparto per sodio, temperatura e comfort.`,false],
- ['Terapie e intensità',`Linea del tempo degli eventi dall'Excel e punteggio TIL.`,`Un esempio dell'Excel con le terapie per l'ICP.`,false],
- ['Moduli opzionali e report',`COx e Mx se hai NIRS o Doppler continuo, consegna di turno, export anonimo per R.`,`Conferma di quali sensori ci sono davvero in reparto.`,false]
-];
-$('#steps').innerHTML=STEPS.map(function(s,i){return `<li class="step${s[3]?' go':''}"><span class="n">${i+1}</span><div><h3>${s[0]} ${BT.evBtn(SEV[s[0]])}</h3><p>${s[1]}</p></div><div class="need"><b>Cosa mi serve</b>${s[2]}</div></li>`;}).join('');
-
 /* ---------- schede ---------- */
-const TABS=['mappa','ammissione','trend','cruscotto','pvindex','letteratura','archivio','tappe'];
+const TABS=['mappa','ammissione','trend','cruscotto','pvindex','onda','til','letteratura','archivio'];
 function showTab(name,keepHash){
   if(TABS.indexOf(name)<0)name='mappa';
   TABS.forEach(function(t){const p=$('#tab-'+t);if(p)p.hidden=t!==name;});

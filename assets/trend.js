@@ -21,7 +21,7 @@
   function fmtT(t) { var iso = new Date(t).toISOString(); return 'G' + S.dayOf(iso.slice(0, 16)) + ' ' + iso.slice(11, 16); }
 
   /* freschezza del dato: scelta di progetto (impostabile), non soglia di letteratura */
-  var FRESH = { ghost: 12 * HR, gcs: 12 * HR, bis: 6 * HR, tcd: 24 * HR, co2rx: 24 * HR };
+  var FRESH = { ghost: 6 * HR, gcs: 12 * HR, bis: 6 * HR, tcd: 24 * HR, co2rx: 24 * HR, hd: 24 * HR, onsd: 24 * HR, pvi: 72 * HR, wave: 24 * HR, til: 30 * HR };   // GHOST-CAP si rivaluta ogni 6 ore
 
   /* ---------- calcoli derivati ---------- */
   function gcsTotal(v) { if (v.e === undefined || v.m === undefined) return null; return v.e + (v.v === undefined ? 1 : v.v) + v.m; }
@@ -32,6 +32,9 @@
   }
   function cpp(v) { return (v.map !== undefined && v.icp !== undefined) ? v.map - v.icp : null; }
   function pi(v) { return (v.vs !== undefined && v.vd !== undefined && v.vm) ? (v.vs - v.vd) / v.vm : null; }
+  /* stima non invasiva di CPP e ICP dal Doppler dell'ACM (Czosnyka 1998): CPPe = MAP × Vd / Vm + 14; ICPe = MAP − CPPe. È una stima, non una misura */
+  function ncpp(v) { return (v.map !== undefined && v.vd !== undefined && v.vm) ? v.map * v.vd / v.vm + 14 : null; }
+  function nicp(v) { var c = ncpp(v); return c === null ? null : v.map - c; }
 
   /* ---------- definizione dei pannelli ---------- */
   var C = { a: 'var(--s-icp)', b: 'var(--s-map)', c: 'var(--s-cpp)', d: 'var(--s-prx)', m: 'var(--muted)' };
@@ -62,6 +65,28 @@
     co2rx: [
       { id: 'co2rx', t: 'CO2Rx per registrazione', ev: 'co2rx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.25, hi: 0.8, kind: 'ok' }], lines: [{ y: 0.28, label: '0,28', kind: 'ok' }], ref: 'conservato ≥ 0,25–0,28 (CO2Rx mediano di ogni registrazione, dalla Panoramica)',
         s: [{ n: 'CO2Rx mediano', c: C.c, f: function (e) { return e.v.cox; }, flag: function (v) { return v < 0.25 ? 'warn' : null; } }] }
+    ],
+    hd: [
+      { id: 'prx', t: 'PRx per registrazione', ev: 'prx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.05, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.05, hi: 0.25, kind: 'gray' }, { lo: 0.25, hi: 0.8, kind: 'warn' }], lines: [{ y: 0.25, label: '0,25', kind: 'crit' }], ref: 'sopra 0,25 alterato · 0,05–0,25 zona intermedia (PRx mediano di ogni registrazione, dalla Panoramica)',
+        s: [{ n: 'PRx mediano', c: C.d, f: function (e) { return e.v.prx; }, flag: function (v) { return v > 0.25 ? 'crit' : v > 0.05 ? 'warn' : null; } }] },
+      { id: 'icpt', t: 'ICP · % del tempo sopra soglia', ev: 'dose', u: '%', y: [0, 100], tk: [0, 25, 50, 75, 100], ref: 'soglia usata per la dose (di solito 22 mmHg), registrata con ogni sintesi',
+        s: [{ n: '% tempo ICP sopra soglia', c: C.a, f: function (e) { return e.v.pcti; } }] },
+      { id: 'cppo', t: 'CPP medio e CPPopt', ev: 'prx', u: 'mmHg', y: [40, 110], tk: [40, 60, 70, 80, 100], bands: [{ lo: 60, hi: 70, kind: 'ok' }], ref: 'fascia verde = CPP 60–70 · CPPopt dall\'ultima finestra di 4 ore',
+        s: [{ n: 'CPP medio', c: C.c, f: function (e) { return e.v.cpp; }, flag: function (v) { return v < 60 ? 'crit' : null; } }, { n: 'CPPopt', c: C.c, dash: true, f: function (e) { return e.v.cppopt; } }] }
+    ],
+    onsd: [
+      { id: 'onsd', t: 'ONSD · diametro della guaina del nervo ottico', ev: 'onsd', u: 'mm', y: [3, 8], tk: [3, 4, 5, 6, 7, 8], dec: 1, bands: [{ lo: 5, hi: 8, kind: 'warn' }], lines: [{ y: 5, label: '5,0', kind: 'warn' }], ref: 'cut-off classico > 5,0 mm, 3 mm dietro il globo (le soglie proposte vanno da 4,1 a 7,2); test di screening',
+        s: [{ n: 'destro', c: C.a, f: function (e) { return e.v.onsdR; }, flag: function (v) { return v > 5 ? 'warn' : null; } }, { n: 'sinistro', c: C.b, f: function (e) { return e.v.onsdL; }, flag: function (v) { return v > 5 ? 'warn' : null; } }] }
+    ],
+    pvi: [
+      { id: 'pvi', t: 'PV index per misura', ev: 'pvi', u: 'mL', y: [0, 50], tk: [0, 10, 20, 26, 30, 40, 50], bands: [{ lo: 22.2, hi: 29.6, kind: 'gray' }], ref: 'adulto senza masse 25,9 ± 3,7 mL (fascia grigia); nessun cut-off clinico validato: si legge come tendenza',
+        s: [{ n: 'PV index', c: C.a, f: function (e) { return e.v.pvi; } }] }
+    ],
+    wave: [
+      { id: 'p2p1', t: 'P2/P1 per registrazione', ev: 'p2p1', u: '', y: [0.4, 1.8], tk: [0.5, 0.8, 1, 1.2, 1.5, 1.8], dec: 2, tdec: 1, bands: [{ lo: 1, hi: 1.2, kind: 'warn' }, { lo: 1.2, hi: 1.8, kind: 'crit' }], lines: [{ y: 1, label: '1,0', kind: 'ok' }], ref: '< 1 normale · 1,0–1,19 compliance alterata · ≥ 1,2 ipertensione (soglie da studi con sensore non invasivo)',
+        s: [{ n: 'P2/P1 mediano', c: C.d, f: function (e) { return e.v.p2p1; }, flag: function (v) { return v >= 1.2 ? 'crit' : v >= 1 ? 'warn' : null; } }] },
+      { id: 'fus', t: 'Onda ICP arrotondata · P1 e P2 fusi', ev: 'p2p1', u: '%', y: [0, 100], tk: [0, 25, 50, 75, 100], ref: 'quota di blocchi in cui P1 e P2 si uniscono in un\'unica cresta (nello schema didattico: perdita critica di compliance)',
+        s: [{ n: '% blocchi fusi', c: C.b, f: function (e) { return e.v.fus; }, flag: function (v) { return v >= 50 ? 'crit' : null; } }] }
     ],
     bis: [
       { id: 'bis', t: 'BIS', ev: 'bis', u: '', y: [0, 100], tk: [0, 20, 40, 60, 80, 100], lines: [{ y: 70, label: '70', kind: 'warn' }, { y: 56, label: '56', kind: 'ok' }], ref: '70 = soglia adeguata/inadeguata · 56 = mediana con RASS 0/−3 (studio su pazienti ventilati)',
@@ -107,6 +132,8 @@
     ];
     if (vessel === 'ACM') out.push({ id: 'tlr', t: 'Rapporto di Lindegaard (ACM / ACI)', ev: 'tcd_lr', u: '', y: [0, 8], tk: [0, 2, 3, 4, 6, 8], lines: [{ y: 3, label: '3', kind: 'warn' }, { y: 6, label: '6', kind: 'crit' }], ref: '3–6 e > 6', dec: 1, lr: true,
       s: mk(null).map(function (x) { x.flag = function (v) { return v > 6 ? 'crit' : v > 3 ? 'warn' : null; }; return x; }) });
+    if (vessel === 'ACM') out.push({ id: 'tnicp', t: 'ICP stimata dal Doppler (Czosnyka) · ACM', ev: 'tcd_icp', u: 'mmHg', y: [0, 50], tk: [0, 10, 20, 30, 40, 50], lines: [{ y: 20, label: '20', kind: 'warn' }], ref: 'stima, non misura: serve soprattutto a escludere l\'ipertensione; errore tipico di ± 7–15 mmHg', vessel: true,
+      s: mk(function (e) { return nicp(e.v); }) });
     return out;
   }
   function lrPoints(side) {
@@ -165,8 +192,8 @@
       });
     }
     mount('#tr-ghost', [{ p: PANELS.ghost, kind: 'ghost' }]);
-    mount('#tr-neuro', [{ p: PANELS.gcs, kind: 'gcs' }, { p: PANELS.bis, kind: 'bis' }, { p: PANELS.co2rx, kind: 'co2rx' }]);
-    mount('#tr-tcd', [{ p: tcdPanels(), kind: 'tcd' }]);
+    mount('#tr-neuro', [{ p: PANELS.gcs, kind: 'gcs' }, { p: PANELS.bis, kind: 'bis' }, { p: PANELS.co2rx, kind: 'co2rx' }, { p: PANELS.hd, kind: 'hd' }, { p: PANELS.pvi, kind: 'pvi' }, { p: PANELS.wave, kind: 'wave' }]);
+    mount('#tr-tcd', [{ p: tcdPanels(), kind: 'tcd' }, { p: PANELS.onsd, kind: 'onsd' }]);
     drawAll();
   }
   function drawAll() { charts.forEach(function (c) { c.ch.draw(); updRo(c); }); }
@@ -203,6 +230,12 @@
     h += tile('NPi (min)', 'npi', lastOf('gcs', function (v) { var a = [v.npiL, v.npiR].filter(function (x) { return x !== undefined; }); return a.length ? Math.min.apply(null, a) : null; }), '', function (v) { return v < 3 ? 'crit' : null; }, '≥ 3', 'gcs', 1);
     h += tile('BIS', 'bis', lastOf('bis', g('bis')), '', null, 'vedi nota', 'bis', 0);
     h += tile('CO2Rx', 'co2rx', lastOf('co2rx', g('cox')), '', function (v) { return v < 0.25 ? 'warn' : null; }, '≥ 0,25', 'co2rx', 2);
+    h += tile('PRx', 'prx', lastOf('hd', g('prx')), '', function (v) { return v > 0.25 ? 'crit' : v > 0.05 ? 'warn' : null; }, '≤ 0,05', 'hd', 2);
+    h += tile('ICP sopra soglia', 'dose', lastOf('hd', g('pcti')), '%', null, '% del tempo', 'hd', 0);
+    h += tile('PV index', 'pvi', lastOf('pvi', g('pvi')), 'mL', null, '25,9 ± 3,7', 'pvi', 1);
+    h += tile('P2/P1', 'p2p1', lastOf('wave', g('p2p1')), '', function (v) { return v >= 1.2 ? 'crit' : v >= 1 ? 'warn' : null; }, '< 1', 'wave', 2);
+    h += tile('ONSD (max)', 'onsd', lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; }), 'mm', function (v) { return v > 5 ? 'warn' : null; }, '≤ 5,0', 'onsd', 1);
+    h += tile('TIL Basic', 'til', lastOf('til', g('tilb')), '', null, '0–4 · giornaliero', 'til', 0);
     var vm = lastOf('tcd', g('vm'), function (e) { return e.v.vessel === 'ACM'; });
     h += tile('Vm ACM (ultima)', 'tcd_v', vm, 'cm/s', function (v) { return v >= 200 ? 'crit' : v >= 120 ? 'warn' : null; }, '< 120', 'tcd', 0);
     return h;
@@ -242,6 +275,18 @@
     if (lgh && refT() - lgh.t > FRESH.ghost) add('info', 'Ultimo GHOST-CAP ' + ago(refT() - lgh.t) + ' rispetto all\'ultima misura: valori puntuali che possono essere cambiati', [], 'design:fresh');
     var cx = lastOf('co2rx', function (v) { return v.cox; });
     if (cx && cx.v < 0.25) add('info', 'CO2Rx mediano ' + nf(cx.v, 2) + ', sotto ≈ 0,25 (soglia di reattività alla CO2 conservata; indice esplorativo)', ['gritti2026', 'gritti2025'], 'co2rx');
+    var px = lastOf('hd', function (v) { return v.prx; });
+    if (px && px.v > 0.25) add('warn', 'PRx mediano ' + nf(px.v, 2) + ', sopra 0,25 (autoregolazione alterata; soglia da coorti di trauma cranico)', ['sorr2012', 'zeiler2018', 'stein2024'], 'prx');
+    var dcp = lastOf('hd', function (v) { return (v.cpp !== undefined && v.cppopt !== undefined) ? v.cpp - v.cppopt : null; });
+    if (dcp && dcp.v < -5) add('info', 'CPP medio ' + nf(-dcp.v, 0) + ' mmHg sotto il CPPopt (scendere sotto il CPPopt si associa a esito peggiore nelle coorti; uso come target non dimostrato)', ['bogli2025', 'aries2012', 'svedung2024'], 'prx');
+    var on = lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; });
+    if (on && on.v > 5) add('warn', 'ONSD ' + nf(on.v, 1) + ' mm, sopra 5,0 (cut-off classico): possibile ICP elevata; test di screening, da confermare con la misura invasiva se possibile', ['koziarz2019', 'aletreby2022', 'agrawal2020'], 'onsd');
+    var ne = lastOf('tcd', function (v) { return nicp(v); }, function (e) { return e.v.vessel === 'ACM'; });
+    if (ne && ne.v >= 20) add('info', 'ICP stimata dal Doppler ' + nf(ne.v, 0) + ' mmHg (formula di Czosnyka): è una stima con errore di ± 7–15 mmHg, utile per escludere più che per misurare', ['czosnyka1998', 'rasulo2022'], 'tcd_icp');
+    var w21 = lastOf('wave', function (v) { return v.p2p1; });
+    if (w21 && w21.v >= 1.2) add('info', 'P2/P1 mediano ' + nf(w21.v, 2) + ', da 1,2 in su: compliance intracranica ridotta secondo le soglie di studi con sensore non invasivo (esteso qui alla forma d\'onda invasiva)', ['ess2023', 'b4c2025', 'caldas2026'], 'p2p1');
+    var wf = lastOf('wave', function (v) { return v.fus; });
+    if (wf && wf.v >= 50) add('info', 'Onda ICP arrotondata: P1 e P2 fusi in un\'unica cresta nel ' + nf(wf.v, 0) + '% dei blocchi (schema didattico: perdita critica di compliance)', [], 'p2p1');
     var rank = { crit: 0, warn: 1, info: 2 };
     return out.sort(function (a, b) { return rank[a.sev] - rank[b.sev]; });
   }
@@ -263,14 +308,19 @@
   }
 
   /* ---------- registro ---------- */
-  var KN = { ghost: 'GHOST-CAP', gcs: 'GCS e pupille', bis: 'BIS', tcd: 'Doppler', co2rx: 'CO2Rx' };
+  var KN = { ghost: 'GHOST-CAP', gcs: 'GCS e pupille', bis: 'BIS', tcd: 'Doppler', co2rx: 'CO2Rx', hd: 'ICP, PRx e CPP', onsd: 'ONSD', pvi: 'PV index', wave: 'Onda ICP (P2/P1)', til: 'TIL giornaliero' };
   function summ(e) {
     var v = e.v, o = [];
     if (e.k === 'ghost') { ['glu', 'hb', 'spo2', 'pao2', 'na', 'temp', 'rass', 'cpot', 'map', 'icp', 'paco2', 'etco2'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var cp = cpp(v); if (cp !== null) o.push('CPP ' + nf(cp)); }
     if (e.k === 'gcs') { var t = gcsTotal(v); if (t !== null) o.push('GCS ' + t + (v.tube ? 'T' : '') + ' (E' + v.e + ' V' + (v.tube ? 'T' : v.v) + ' M' + v.m + ')'); var gp = gcsP(v); if (gp !== null) o.push('GCS-P ' + gp); if (v.pupL) o.push('pupille ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupL] + ' / ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupR] + ' (sx/dx)'); if (v.npiL !== undefined || v.npiR !== undefined) o.push('NPi ' + nf(v.npiL) + ' / ' + nf(v.npiR)); }
     if (e.k === 'bis') { ['bis', 'sr', 'sqi'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); }
-    if (e.k === 'tcd') { o.push(v.vessel + ' ' + v.side); ['vs', 'vd', 'vm'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var p = pi(v); if (p !== null) o.push('PI ' + nf(p, 2)); }
+    if (e.k === 'tcd') { o.push(v.vessel + ' ' + v.side); ['vs', 'vd', 'vm'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var p = pi(v); if (p !== null) o.push('PI ' + nf(p, 2)); if (v.map !== undefined) o.push('MAP ' + nf(v.map, 0)); var ni = nicp(v); if (ni !== null) o.push('ICP stimata ' + nf(ni, 0) + ' mmHg'); }
     if (e.k === 'co2rx') { o.push('CO2Rx ' + nf(v.cox, 2)); if (v.coxp !== undefined) o.push('tempo ≥ 0,25: ' + nf(v.coxp, 0) + '%'); if (v.icp !== undefined) o.push('ICP medio ' + nf(v.icp, 1)); if (v.etco2 !== undefined) o.push('EtCO2 medio ' + nf(v.etco2, 1)); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
+    if (e.k === 'onsd') { if (v.onsdR !== undefined) o.push('destro ' + nf(v.onsdR, 1) + ' mm'); if (v.onsdL !== undefined) o.push('sinistro ' + nf(v.onsdL, 1) + ' mm'); }
+    if (e.k === 'pvi') { o.push('PVI ' + nf(v.pvi, 1) + ' mL'); if (v.dv !== undefined) o.push('ΔV ' + nf(v.dv, 1) + ' mL'); if (v.p0 !== undefined) o.push('P0 ' + nf(v.p0, 0)); if (v.pp !== undefined) o.push('Pp ' + nf(v.pp, 0)); }
+    if (e.k === 'wave') { if (v.p2p1 !== undefined) o.push('P2/P1 ' + nf(v.p2p1, 2)); if (v.fus !== undefined) o.push('P1–P2 fusi nel ' + nf(v.fus, 0) + '% dei blocchi'); if (v.ttp !== undefined) o.push('tempo a P1 ' + nf(v.ttp, 2) + ' s'); if (v.amp !== undefined) o.push('ampiezza ' + nf(v.amp, 1) + ' mmHg'); if (v.icp !== undefined) o.push('ICP medio ' + nf(v.icp, 1)); if (v.dur !== undefined) o.push(nf(v.dur, 0) + ' min'); }
+    if (e.k === 'til') { o.push('TIL Basic ' + v.tilb); }
+    if (e.k === 'hd') { if (v.prx !== undefined) o.push('PRx ' + nf(v.prx, 2)); if (v.prxp !== undefined) o.push('tempo > 0,25: ' + nf(v.prxp, 0) + '%'); if (v.cpp !== undefined) o.push('CPP medio ' + nf(v.cpp, 0)); if (v.cppopt !== undefined) o.push('CPPopt ' + nf(v.cppopt, 0)); if (v.temp !== undefined) o.push('temperatura media ' + nf(v.temp, 1) + ' °C'); if (v.pcti !== undefined) o.push('ICP > ' + (v.thr !== undefined ? v.thr : '22') + ': ' + nf(v.pcti, 0) + '% del tempo'); if (v.dose !== undefined) o.push('dose ' + nf(v.dose, 1) + ' mmHg·h'); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
     return o.join(' · ');
   }
   var showAll = false;
@@ -292,7 +342,8 @@
       ['rass', 'RASS', '−5…+4', 'comfort', 1], ['cpot', 'CPOT', '0–8', 'comfort', 1], ['map', 'MAP', 'mmHg', 'map', 1], ['icp', 'ICP (per il CPP)', 'mmHg', 'map', 1], ['paco2', 'PaCO2', 'mmHg', 'paco2', 1], ['etco2', 'EtCO2', 'mmHg', 'paco2', 1]],
     gcs: [['e', 'GCS · Occhi (E)', '1–4', 'gcs', 1], ['v', 'GCS · Verbale (V)', '1–5', 'gcs', 1], ['m', 'GCS · Motoria (M)', '1–6', 'gcs', 1], ['npiL', 'NPi sinistra', '0–5', 'npi', 0.1], ['npiR', 'NPi destra', '0–5', 'npi', 0.1]],
     bis: [['bis', 'BIS', '0–100', 'bis', 1], ['sr', 'Rapporto di soppressione', '%', 'bis', 1], ['sqi', 'Qualità del segnale (SQI)', '%', 'bis', 1]],
-    tcd: [['vs', 'Vs (sistolica)', 'cm/s', 'tcd_v', 1], ['vd', 'Vd (diastolica)', 'cm/s', 'tcd_v', 1], ['vm', 'Vm (media; si calcola da Vs e Vd)', 'cm/s', 'tcd_v', 1]]
+    tcd: [['vs', 'Vs (sistolica)', 'cm/s', 'tcd_v', 1], ['vd', 'Vd (diastolica)', 'cm/s', 'tcd_v', 1], ['vm', 'Vm (media; si calcola da Vs e Vd)', 'cm/s', 'tcd_v', 1], ['map', 'MAP al momento (per stimare CPP e ICP)', 'mmHg', 'tcd_icp', 1]],
+    onsd: [['onsdR', 'ONSD destro', 'mm', 'onsd', 0.1], ['onsdL', 'ONSD sinistro', 'mm', 'onsd', 0.1]]
   };
   function formHtml() {
     var h = '<div class="f-top"><label class="f-lab">Giornata di ricovero<input type="number" inputmode="numeric" id="f-d" min="1" max="99" step="1" value="' + defDay() + '"></label><label class="f-lab">Ora<input type="time" id="f-h" value="' + nowHM() + '"></label>' +
@@ -317,7 +368,7 @@
     Object.keys(raw).forEach(function (k) { if (raw[k] !== '' && !isNaN(Number(raw[k])) && typeof raw[k] === 'string') v[k] = Number(raw[k]); });
     if (kind === 'ghost') { var c = cpp(v); if (c !== null) o.push('CPP = MAP − ICP = <b>' + nf(c) + '</b> mmHg'); if (v.paco2 !== undefined && v.etco2 !== undefined) o.push('Gradiente PaCO2 − EtCO2 = <b>' + nf(v.paco2 - v.etco2) + '</b> mmHg'); }
     if (kind === 'gcs') { v.tube = raw.tube; v.pupL = raw.pupL; v.pupR = raw.pupR; if (raw.tube && v.v === undefined) v.v = 1; var t = gcsTotal(v); if (t !== null) o.push('GCS totale = <b>' + t + (raw.tube ? 'T' : '') + '</b>'); var gp = gcsP(v); if (gp !== null) o.push('GCS-P = <b>' + gp + '</b>'); }
-    if (kind === 'tcd') { var vm = v.vm !== undefined ? v.vm : (v.vs !== undefined && v.vd !== undefined ? (v.vs + 2 * v.vd) / 3 : null); if (vm !== null) o.push('Vm = <b>' + nf(vm, 0) + '</b> cm/s'); var p = (v.vs !== undefined && v.vd !== undefined && vm) ? (v.vs - v.vd) / vm : null; if (p !== null) o.push('PI = <b>' + nf(p, 2) + '</b>'); }
+    if (kind === 'tcd') { var vm = v.vm !== undefined ? v.vm : (v.vs !== undefined && v.vd !== undefined ? (v.vs + 2 * v.vd) / 3 : null); if (vm !== null) o.push('Vm = <b>' + nf(vm, 0) + '</b> cm/s'); var p = (v.vs !== undefined && v.vd !== undefined && vm) ? (v.vs - v.vd) / vm : null; if (p !== null) o.push('PI = <b>' + nf(p, 2) + '</b>'); var nc = (v.map !== undefined && v.vd !== undefined && vm) ? v.map * v.vd / vm + 14 : null; if (nc !== null) o.push('CPP stimata = <b>' + nf(nc, 0) + '</b> · ICP stimata = <b>' + nf(v.map - nc, 0) + '</b> mmHg (stima, non misura)'); }
     $('#f-derived').innerHTML = o.length ? 'Calcolato: ' + o.join(' · ') : '';
   }
   function renderForm() {

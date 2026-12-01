@@ -465,3 +465,15 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .sc-sc{font:600 26px var(--f-mono);color:var(--accent-text);min-width:2ch}
 
 .drawer a{color:var(--accent-text)}
+
+/* monitoraggio ad alta densità */
+.hd-heats{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:6px 22px;margin-top:10px}
+.hd-leg{display:flex;flex-wrap:wrap;gap:6px 16px;font:400 12px var(--f-body);color:var(--ink-2);margin:6px 0 4px}
+.hd-leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+.hd-bar{fill:var(--s-icp);opacity:.85}.hd-bar.part{fill:var(--muted);opacity:.55}
+
+/* TIL e onda ICP */
+.til-lv{margin:12px 0;padding:10px 12px;border-left:3px solid var(--line-2);border-radius:6px;background:var(--surface)}
+.til-lv h4{margin:0 0 4px;font:600 13px var(--f-body)}
+.til-l1{border-color:var(--ok)}.til-l2{border-color:var(--warn)}.til-l3{border-color:#E39A4A}.til-l4{border-color:var(--crit)}
+.til-chart svg,#til-chart-c svg{display:block;width:100%;height:auto}

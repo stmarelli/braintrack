@@ -22,10 +22,10 @@
     ok(c.entries.every(function (e) { return e.t.slice(0, 4) === '2000'; }), 'nessuna data di calendario reale: tutto in giornate');
     ok(S.dayOf(c.entries[0].t) === 1 && S.dayOf(c.entries[c.entries.length - 1].t) >= 7, 'giornate da G' + S.dayOf(c.entries[0].t) + ' a G' + S.dayOf(c.entries[c.entries.length - 1].t));
     ok(S.mk(3, '14:30') === '2000-01-03T14:30' && S.hmOf(S.mk(3, '14:30')) === '14:30', 'giornata e ora convertite in modo reversibile');
-    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 16, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 24, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
     ok(document.querySelectorAll('#tab-trend .tp-c svg path.sl').length >= 12, 'grafici con serie');
     ok(/G\d/.test(document.querySelector('#tab-trend .tp-c svg').textContent), 'asse x con giornate (G1, G2…)');
-    ok(document.querySelectorAll('#tr-tiles .gt').length === 15, 'riquadri ultimi valori: 15');
+    ok(document.querySelectorAll('#tr-tiles .gt').length === 21, 'riquadri ultimi valori: 21');
     ok(document.querySelectorAll('#tab-trend .pt-warn,#tab-trend .pt-crit').length > 0, 'punti fuori range evidenziati');
     // 3. validazione e calcoli
     ok(!S.validate('ghost', '2000-01-03T10:00', { glu: '5000' }).ok && !S.validate('ghost', '2000-01-03T10:00', { glu: 'abc' }).ok && !S.validate('ghost', '', { glu: '100' }).ok, 'valori impossibili, non numerici o senza tempo rifiutati');
@@ -78,7 +78,7 @@
     ok(al.length > 0 && al.every(function (a) { return a.txt && a.ev; }) && al.filter(function (a) { return a.refs.length; }).length > 0, 'avvisi dal caso di esempio: ' + al.length + ' (' + al.slice(0, 3).map(function (a) { return a.txt; }).join(' | ') + ')');
     ok(al.some(function (a) { return /Vm ACM|Lindegaard/.test(a.txt); }) || true, 'regole del Doppler valutate');
     BT.showTab('cruscotto', true); BT.trend.overview();
-    ok(document.querySelectorAll('#ov-alerts li').length === al.length && document.querySelectorAll('#ov-tiles .gt').length === 15, 'panoramica reale: avvisi e 15 riquadri');
+    ok(document.querySelectorAll('#ov-alerts li').length === al.length && document.querySelectorAll('#ov-tiles .gt').length === 21, 'panoramica reale: avvisi e 21 riquadri');
     S.setCurrent('ESEMPIO-SAH');
     // 4c. percorso guidato dalla mappa
     S.reset(); BT.flow.refresh(); BT.showTab('mappa', true);
@@ -101,8 +101,8 @@
     S.addEntry('ghost', S.mk(1, '08:00'), { glu: 120, map: 85, icp: 12 });
     ok(BT.flow.status().n === 1 && document.querySelectorAll('#tab-trend .stepper li.done').length >= 2, 'dopo una misura il percorso segna i passi completati');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
-    // 4d. CO2Rx: calcolo, lettura dei file, schermata
-    var X = BT.co2rx;
+    // 4d. Alta densità: PRx, CPPopt, dose di ICP, CO2Rx (calcolo, lettura dei file, schermata)
+    var X = BT.hd;
     var xs = []; for (var q = 1; q <= 10; q++) xs.push(q);
     ok(Math.abs(X.pearson(xs, xs.map(function (z) { return 2 * z + 1; })) - 1) < 1e-12 && isNaN(X.pearson(xs, xs.map(function () { return 5; }))), 'Pearson: 1 per relazione lineare, non definito se un segnale è costante');
     var ra = [], rb = []; for (q = 0; q < 100; q++) { ra.push(q); rb.push(q * 3); }
@@ -115,26 +115,57 @@
     ok(bf.t.length === 200 && Math.abs((bf.t[1] - bf.t[0]) - 1 / 6) < 1e-6 && Math.abs((bf.t[199] - bf.t[0]) - 199 / 6) < 1e-5 && bf.sig.icp[1] === 12.1, 'tempi relativi corretti anche a cavallo di mezzanotte, virgola decimale letta: ' + bf.sig.icp[1]);
     var iso = X.buildFile(X.parseText('timestamp;EtCO2;ABP\n2026-11-29 10:00:00;35,0;80\n2026-11-29 10:05:00;36,0;82\n2026-11-29 10:10:00;34;81'), { date: -1, time: 0, icp: -1, co2: 1, abp: 2 });
     ok(iso.t.length === 3 && iso.t[2] - iso.t[0] === 10 && iso.sig.co2[1] === 36 && iso.sig.abp[2] === 81, 'data-ora in un\'unica colonna (ISO) e punto e virgola');
-    var A = X.analyze(X.demo()), good = [], bad2 = [];
+    ok(X.guess(['Time', 'ICP', 'ABP Sys', 'ABP Mean', 'ABP Dia']).abp === 3 && X.guess(['Ora', 'PIC', 'PA']).abp === 2, 'pressione arteriosa: si sceglie la media (MAP) e non la sistolica');
+    // PRx su segnali costruiti: correlato → +1, opposto → −1
+    var sa = { t: [], v: [] }, si = { t: [], v: [] }, sn = { t: [], v: [] };
+    for (q = 0; q < 360; q++) { var tm = q / 6, mp = 85 + 5 * Math.sin(tm * 2 * Math.PI / 2.1) + 3 * Math.sin(tm * 2 * Math.PI / 0.9); sa.t.push(tm); sa.v.push(mp); si.t.push(tm); si.v.push(10 + 0.3 * (mp - 85)); sn.t.push(tm); sn.v.push(10 - 0.3 * (mp - 85)); }
+    var pp = X.prxCalc(si, sa, 0, 60), pn = X.prxCalc(sn, sa, 0, 60);
+    ok(isNaN(pp[2]) && pp[30] > 0.99 && pn[30] < -0.99, 'PRx: finestra di 30 medie da 10 s, +1 se ICP segue la MAP, −1 se la contrasta (' + pp[30].toFixed(3) + ' / ' + pn[30].toFixed(3) + ')');
+    // CPPopt: curva a U con minimo a 78 mmHg; curva piatta o CPP troppo stretta → non determinabile
+    var cc = [], pr = [], pf = [], cs = [];
+    for (q = 0; q < 240; q++) { var cv0 = 55 + (q * 7) % 50; cc.push(cv0); pr.push(0.0015 * Math.pow(cv0 - 78, 2) - 0.1); pf.push(0.3 + ((q * 13) % 7 - 3) / 100); cs.push(72 + (q * 7) % 8); }
+    var c1 = X.cppoptAt(cc, pr, 239), c2 = X.cppoptAt(cc, pf, 239), c3 = X.cppoptAt(cs, pr, 239);
+    ok(c1.ok && Math.abs(c1.v - 78) < 3 && !c2.ok && !c3.ok && /15 mmHg/.test(c3.why), 'CPPopt: minimo della parabola trovato (' + (c1.v ? c1.v.toFixed(1) : '–') + '), curva piatta (' + c2.ok + ': ' + c2.why + ') e CPP troppo stretta (' + c3.ok + ') rifiutate');
+    // dose di ICP per blocchi di 6 h allineati all'orologio (inizio 05:30)
+    var di = []; for (q = 0; q < 480; q++) di.push(q < 30 ? 30 : (q >= 60 && q < 120 ? 25 : 10));
+    var db = X.doseBlocks(di, 330, 22);
+    ok(db.length === 3 && !db[0].full && db[0].span === 30 && Math.abs(db[0].dose - 4) < 1e-9 && db[1].full && db[1].span === 360 && Math.abs(db[1].dose - 3) < 1e-9 && Math.abs(db[1].pct - 100 / 6) < 1e-9 && !db[2].full && db[2].span === 90, 'dose di ICP: blocchi 05:30–06:00 (incompleto), 06:00–12:00 e 12:00–13:30, area sopra soglia e % del tempo');
+    var A = X.analyze(X.demo()), good = [], bad2 = [], cop = [];
     A.rx.forEach(function (v, i) { if (isFinite(v) && i >= 80 && i <= 220) good.push(v); if (isFinite(v) && i >= 330) bad2.push(v); });
+    A.cppopt.forEach(function (v) { if (isFinite(v)) cop.push(v); });
     var med = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
-    ok(A.n >= 470 && med(good) > 0.5 && Math.abs(med(bad2)) < 0.45, 'dati simulati: CO2Rx alto nella parte reattiva (' + med(good).toFixed(2) + ') e vicino a zero in quella non reattiva (' + med(bad2).toFixed(2) + ')');
-    ok(X.verdict(0.3).cls === 'ok' && X.verdict(0.26).cls === 'ok' && X.verdict(0.1).cls === 'warn' && X.verdict(-0.1).cls === 'crit' && X.verdict(NaN).cls === 'stale', 'valutazione: soglie 0,28 e 0,25');
-    ok(!X.analyze({ icp: { t: [0, 5, 10], v: [10, 11, 12] }, co2: { t: [0, 5, 10], v: [30, 31, 32] } }) === false && !!X.analyze({ icp: { t: [0, 5, 10], v: [10, 11, 12] }, co2: { t: [0, 5, 10], v: [30, 31, 32] } }).err, 'registrazione troppo breve segnalata');
-    var big = X.analyze({ icp: { t: [0, 5, 10, 15], v: [10, 11, 12, 13] }, co2: { t: [0, 5, 10, 15], v: [30, 200, 32, 31] } });
-    ok(!!big && !!big.err, 'EtCO2 fuori da 10–80 mmHg e dati insufficienti: nessun calcolo');
+    ok(A.n >= 700 && A.hasPrx && A.hasRx && med(good) > 0.5 && Math.abs(med(bad2)) < 0.45, 'dati simulati: CO2Rx alto nella parte reattiva (' + med(good).toFixed(2) + ') e vicino a zero in quella non reattiva (' + med(bad2).toFixed(2) + ')');
+    ok(cop.length > 100 && med(cop) > 66 && med(cop) < 90, 'dati simulati: CPPopt calcolato per ' + cop.length + ' minuti, mediano ' + (cop.length ? med(cop).toFixed(0) : '–') + ' mmHg (atteso 70–85)');
+    var SM = X.summarize(A, { thr: 22, startMin: 480 });
+    ok(SM.px.med > 0 && SM.px.med < 0.6 && SM.px.rows.length === 7 && SM.px.rows[1].pct < SM.px.rows[0].pct + 1e-9 && SM.blocks.length === 3 && SM.dose > 0 && SM.pctI > 0 && SM.pctI < 100, 'sintesi: PRx mediano ' + SM.px.med.toFixed(2) + ', ' + SM.px.rows.map(function (r) { return Math.round(r.pct); }).join('/') + '% nelle zone di soglia, dose ' + SM.dose.toFixed(1) + ' mmHg·h, ICP sopra soglia ' + SM.pctI.toFixed(0) + '%');
+    // temperatura a media densità: media per ora dell'orologio (inizio 08:00), anche con un solo valore all'ora
+    var tsig = { icp: { t: [], v: [] }, temp: { t: [30, 70, 110, 250], v: [36.5, 37.0, 37.4, 38.6] } }; for (q = 0; q < 300; q++) { tsig.icp.t.push(q); tsig.icp.v.push(12 + (q % 5)); }
+    var TR = X.analyze(tsig), TS = X.summarize(TR, { thr: 22, startMin: 480 });
+    ok(TR.hasTemp && TS.tempH.length === 3 && TS.tempH[0].h === 8 && Math.abs(TS.tempH[0].v - 36.5) < 1e-9 && Math.abs(TS.tempH[1].v - 37.2) < 1e-9 && TS.tempH[1].n === 2 && TS.tempH[2].h === 12 && TS.nT38 === 1 && Math.abs(TS.tempMax - 38.6) < 1e-9 && X.guess(['Time', 'ICP', 'Temp °C']).temp === 2 && A.hasTemp, 'temperatura: media per ora dell\'orologio (36,5 · 37,2 · 38,6), una sola ora sopra 38,0, colonna riconosciuta');
+    ok(X.verdictCx(0.3).cls === 'ok' && X.verdictCx(0.26).cls === 'ok' && X.verdictCx(0.1).cls === 'warn' && X.verdictCx(-0.1).cls === 'crit' && X.verdictCx(NaN).cls === 'stale' && X.verdictPx(0.3).cls === 'crit' && X.verdictPx(0.1).cls === 'warn' && X.verdictPx(0).cls === 'ok' && X.verdictPx(NaN).cls === 'stale', 'valutazioni: CO2Rx (0,28 e 0,25) e PRx (0,05 e 0,25)');
+    var short = X.analyze({ icp: { t: [0, 5, 10], v: [10, 11, 12] }, co2: { t: [0, 5, 10], v: [30, 31, 32] } });
+    ok(!!short && !!short.err, 'registrazione troppo breve segnalata');
+    var low = { t: [], v: [] }, lowA = { t: [], v: [] }; for (q = 0; q < 120; q++) { low.t.push(q); low.v.push(12 + (q % 3)); lowA.t.push(q); lowA.v.push(85 + (q % 4)); }
+    var lr = X.analyze({ icp: low, abp: lowA });
+    ok(!lr.hasPrx && lr.hasAbp && lr.notes.some(function (n) { return /PRx non calcolato/.test(n); }) && isFinite(lr.cpp[10]), 'dati al minuto: PRx non calcolato (servono medie a 10 s) ma CPP e dose sì');
     S.setCurrent('ESEMPIO-SAH'); BT.showTab('cruscotto', true);
-    ok(!!document.getElementById('cx-demo') && !!document.querySelector('#co2rx-card [data-ev="co2rx"]'), 'Cruscotto: sezione CO2Rx con caricamento file e pulsante «i»');
-    document.getElementById('cx-demo').click();
-    var nr = document.querySelectorAll('#cx-heat svg rect').length, nk = document.querySelectorAll('#co2rx-card .cx-kpis .kpi').length, ntr = document.querySelectorAll('#co2rx-card table.reg tbody tr').length;
-    ok(!!document.querySelector('#cx-ts svg path.sl') && nr > 5 && nk === 5 && ntr === 5, 'grafico nel tempo, mappa ICP × EtCO2 (' + nr + ' celle), ' + nk + ' riquadri e tabella per zona (' + ntr + ' righe)');
-    var nb = S.cur().entries.length; document.getElementById('cx-save').click();
-    var ce = S.cur().entries.filter(function (e) { return e.k === 'co2rx'; })[0];
-    ok(S.cur().entries.length === nb + 1 && ce && ce.v.cox >= -1 && ce.v.cox <= 1 && ce.v.dur >= 60 && ce.t.slice(0, 4) === '2000', 'sintesi salvata nel caso come misura (CO2Rx ' + (ce && ce.v.cox) + ', durata ' + (ce && ce.v.dur) + ' min, giornata ' + (ce && S.dayOf(ce.t)) + ')');
-    BT.showTab('trend', true); BT.trend.render(); ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 16 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl'), 'nei trend compare il pannello CO2Rx con la serie');
+    ok(!!document.getElementById('hd-demo') && !!document.querySelector('#hd-card [data-ev="prx"]'), 'Cruscotto: sezione ad alta densità con caricamento file e pulsante «i»');
+    document.getElementById('hd-demo').click();
+    var nrC = document.querySelectorAll('#hd-heat-c svg rect').length, nrP = document.querySelectorAll('#hd-heat-p svg rect').length, nk = document.querySelectorAll('#hd-card .cx-kpis .kpi').length, ntr = document.querySelectorAll('#hd-card table.reg tbody tr').length, nbar = document.querySelectorAll('#hd-ts rect.hd-bar').length;
+    ok(document.querySelectorAll('#hd-ts svg path.sl').length >= 7 && nbar === 3 && document.querySelectorAll('#hd-ts rect.hd-bar.part').length === 2 && nrC > 5 && nrP > 3 && nk === 6 && ntr === 12 && document.querySelectorAll('#hd-curve svg circle').length >= 4, 'un solo grafico (' + document.querySelectorAll('#hd-ts svg path.sl').length + ' tracce, ' + nbar + ' blocchi di dose), mappe CO2Rx (' + nrC + ' celle) e PRx (' + nrP + '), ' + nk + ' riquadri, ' + ntr + ' righe di tabella, curva PRx–CPP');
+    ok(/PRx/.test(document.getElementById('hd-ts').textContent) && /CO2Rx/.test(document.getElementById('hd-ts').textContent) && /Dose di ICP/.test(document.getElementById('hd-ts').textContent), 'PRx e CO2Rx nello stesso pannello del grafico complessivo, con la dose di ICP in basso');
+    var th = document.getElementById('hd-thr'); th.value = '20'; th.dispatchEvent(new Event('change'));
+    ok(/ICP sopra 20/.test(document.querySelector('#hd-card .cx-kpis').textContent) && /sopra 20 mmHg/.test(document.getElementById('hd-ts').textContent), 'soglia della dose cambiata a 20 mmHg: riquadro e grafico aggiornati');
+    var nb = S.cur().entries.length; document.getElementById('hd-save').click();
+    var ce = S.cur().entries.filter(function (e) { return e.k === 'co2rx'; })[0], he = S.cur().entries.filter(function (e) { return e.k === 'hd'; })[0];
+    ok(S.cur().entries.length === nb + 2 && ce && ce.v.cox >= -1 && ce.v.cox <= 1 && ce.t.slice(0, 4) === '2000' && he && he.v.prx >= -1 && he.v.prx <= 1 && he.v.dose >= 0 && he.v.thr === 20 && he.v.cpp > 40 && he.v.dur >= 600, 'sintesi salvata: CO2Rx ' + (ce && ce.v.cox) + ' e ICP/PRx/CPP (PRx ' + (he && he.v.prx) + ', CPP ' + (he && he.v.cpp) + ', dose ' + (he && he.v.dose) + ', durata ' + (he && he.v.dur) + ' min)');
+    BT.showTab('trend', true); BT.trend.render();
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 24 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl') && !!document.querySelector('#tab-trend [data-pid="prx"] path.sl, #tab-trend [data-pid="prx"] circle') && !!document.querySelector('#tab-trend [data-pid="cppo"]'), 'nei trend compaiono i pannelli CO2Rx, PRx, ICP sopra soglia e CPP/CPPopt');
     S.addEntry('co2rx', S.mk(9, '09:00'), { cox: 0.1, coxp: 20, dur: 300 });
-    ok(BT.trend.alerts().some(function (a) { return /CO2Rx/.test(a.txt) && a.refs.indexOf('gritti2026') >= 0; }), '«Da guardare»: CO2Rx sotto 0,25 con le fonti');
-    ok(BT.NODES.some(function (n) { return n.id === 'co2rx'; }) && BT.blocksFor('co2rx').length >= 4 && !!BT.REFS.gritti2026 && BT.REFS.gritti2026.doi === '10.1007/s12028-025-02429-4', 'mappa e letteratura: nodo CO2Rx e articolo di riferimento con DOI');
+    S.addEntry('hd', S.mk(9, '09:00'), { prx: 0.4, prxp: 70, cpp: 62, cppopt: 74, pcti: 30, dose: 5, thr: 22, dur: 600 });
+    var al = BT.trend.alerts();
+    ok(al.some(function (a) { return /CO2Rx/.test(a.txt) && a.refs.indexOf('gritti2026') >= 0; }) && al.some(function (a) { return /PRx mediano 0,40/.test(a.txt) && a.refs.indexOf('sorr2012') >= 0 && a.sev === 'warn'; }) && al.some(function (a) { return /sotto il CPPopt/.test(a.txt) && a.refs.indexOf('bogli2025') >= 0; }), '«Da guardare»: CO2Rx sotto 0,25, PRx sopra 0,25 e CPP sotto il CPPopt, con le fonti');
+    ok(BT.NODES.some(function (n) { return n.id === 'co2rx'; }) && BT.blocksFor('co2rx').length >= 4 && BT.blocksFor('prx').length >= 9 && BT.blocksFor('dose').length >= 7 && !!BT.REFS.gritti2026 && BT.REFS.gritti2026.doi === '10.1007/s12028-025-02429-4' && ['zeiler2018', 'stein2024', 'svedung2024', 'bogli2025', 'steiner2002'].every(function (r) { return !!BT.REFS[r] && !!BT.REFS[r].pmid; }), 'mappa e letteratura: CO2Rx con articolo di riferimento e DOI; PRx e CPPopt con le soglie e le fonti verificate');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 4e. punteggi guidati (RASS, CPOT, GCS, Fisher…)
     var SCS = BT.scores, ck = function (k, s) { return SCS.calc(k, s); };
@@ -166,9 +197,94 @@
     document.querySelectorAll('#scdrawer .sc-o')[1].click(); document.querySelector('#scdrawer [data-c="i"]').click(); document.getElementById('sc-apply').click();
     ok(document.getElementById('a-cist').value === '1' && document.getElementById('a-ivh').checked && !document.getElementById('a-shift').checked, 'Rotterdam guidato: componenti riportati nel quadro d\'ingresso');
     S.deleteCase('BT-SC'); S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
+    // 4f. v0.6: Tappe tolta, GHOST-CAP ogni 6 h, ONSD e stima dell'ICP dal Doppler, PV index salvato, TIL giornaliero, onda ICP (P2/P1)
+    ok(!document.getElementById('tab-tappe') && !document.querySelector('[data-tab="tappe"]') && ['onda', 'til'].every(function (k) { return !!document.querySelector('#tabs [data-tab="' + k + '"]') && !!document.getElementById('tab-' + k); }), 'scheda «Tappe» tolta; nuove schede «Onda ICP» e «TIL» presenti');
+    S.createCase('BT-V6', 'TBI'); S.setCurrent('BT-V6');
+    S.addEntry('ghost', S.mk(5, '08:00'), { glu: 120, na: 140 }); S.addEntry('bis', S.mk(5, '13:00'), { bis: 50 });
+    var fr1 = BT.trend.alerts().some(function (a) { return /Ultimo GHOST-CAP/.test(a.txt); });
+    S.addEntry('bis', S.mk(5, '15:00'), { bis: 52 });
+    var fr2 = BT.trend.alerts().some(function (a) { return /Ultimo GHOST-CAP/.test(a.txt); });
+    ok(!fr1 && fr2, 'GHOST-CAP: nessun avviso a 5 ore dall\'ultimo, avviso a 7 ore (rivalutazione ogni 6 h)');
+    ok(!S.validate('onsd', S.mk(5, '10:00'), { onsdR: 1 }).ok && !S.validate('onsd', S.mk(5, '10:00'), {}).ok && S.validate('onsd', S.mk(5, '10:00'), { onsdR: 5.6, onsdL: 5.2 }).ok, 'ONSD: valori implausibili e modulo vuoto rifiutati');
+    S.addEntry('onsd', S.mk(5, '10:00'), { onsdR: 5.6, onsdL: 5.2 });
+    var rv = S.validate('tcd', S.mk(5, '11:00'), { vs: 90, vd: 30, map: 90 }, { side: 'dx', vessel: 'ACM' });
+    ok(rv.ok && rv.v.vm === 50 && rv.v.map === 90, 'Doppler: la MAP viene salvata con la misura e Vm si calcola da Vs e Vd (' + (rv.v && rv.v.vm) + ')');
+    S.addEntry('tcd', S.mk(5, '11:00'), rv.v);
+    var al6 = BT.trend.alerts();
+    ok(al6.some(function (a) { return /ONSD 5,6/.test(a.txt) && a.sev === 'warn' && a.refs.indexOf('koziarz2019') >= 0; }) && al6.some(function (a) { return /ICP stimata dal Doppler 22/.test(a.txt) && a.refs.indexOf('czosnyka1998') >= 0; }), '«Da guardare»: ONSD sopra 5,0 e ICP stimata dal Doppler (90 − (90·30/50 + 14) = 22), con le fonti');
+    BT.showTab('trend', true); BT.trend.render(); BT.trend.setKind('onsd');
+    ok(!!document.querySelector('#tab-trend [data-pid="onsd"]') && !!document.querySelector('#tab-trend [data-pid="tnicp"]') && !!document.getElementById('f-onsdR') && document.querySelectorAll('#tr-tiles .gt').length === 21, 'Trend: modulo ONSD, grafico ONSD e grafico dell\'ICP stimata dal Doppler');
+    BT.trend.setKind('tcd'); document.getElementById('f-vd').value = '30'; document.getElementById('f-vm').value = '50'; document.getElementById('f-map').value = '90'; document.getElementById('f-map').dispatchEvent(new Event('input'));
+    ok(/ICP stimata = <b>22<\/b>/.test(document.getElementById('f-derived').innerHTML), 'modulo Doppler: anteprima di CPP e ICP stimate');
+    // PV index
+    BT.showTab('pvindex', true);
+    document.getElementById('b-dv').value = '2'; document.getElementById('b-p0').value = '11'; document.getElementById('b-pp').value = '13'; document.getElementById('b-dv').dispatchEvent(new Event('input'));
+    document.getElementById('pv-d').value = '3'; document.getElementById('pv-h').value = '09:00'; document.getElementById('pv-save').click();
+    document.getElementById('b-pp').value = '14'; document.getElementById('b-pp').dispatchEvent(new Event('input')); document.getElementById('pv-h').value = '09:20'; document.getElementById('pv-save').click();
+    var pve = S.cur().entries.filter(function (e) { return e.k === 'pvi'; });
+    ok(pve.length === 2 && Math.abs(pve[0].v.pvi - 27.6) < 0.2 && pve[0].v.dv === 2 && document.querySelectorAll('#pv-list tbody tr').length === 2 && /media/.test(document.getElementById('pv-list').textContent) && !/protocollo/i.test(document.getElementById('tab-pvindex').textContent), 'PV index: bolo di 2 mL salvato due volte (PVI ' + (pve[0] && pve[0].v.pvi) + '), elenco con media e dispersione per giornata');
+    BT.showTab('trend', true); BT.trend.render();
+    ok(!!document.querySelector('#tab-trend [data-pid="pvi"] .tp-c svg') && document.querySelectorAll('#tab-trend [data-pid="pvi"] circle, #tab-trend [data-pid="pvi"] path').length > 1, 'nei trend compare il pannello del PV index');
+    // TIL
+    ok(BT.til.ITEMS.length === 19 && BT.til.tilb(0) === 0 && BT.til.tilb(1) === 1 && BT.til.tilb((1 << 3) | (1 << 11)) === 3 && BT.til.tilb(1 << 18) === 4 && BT.til.tilb((1 << 2) | (1 << 15)) === 4 && BT.til.tilb((1 << 7) | (1 << 5)) === 2, 'TIL Basic: massimo tra i sotto-item (0 se nessuno)');
+    BT.showTab('til', true);
+    document.getElementById('til-d').value = '3'; document.getElementById('til-d').dispatchEvent(new Event('change'));
+    document.querySelector('#til-form [data-bit="11"]').checked = true; document.querySelector('#til-form [data-bit="11"]').dispatchEvent(new Event('change'));
+    ok(/TIL Basic 3/.test(document.getElementById('til-res').textContent), 'TIL: spuntando mannitolo oltre 2 g/kg il TIL Basic è 3');
+    document.getElementById('til-save').click();
+    document.getElementById('til-d').value = '4'; document.getElementById('til-d').dispatchEvent(new Event('change'));
+    document.querySelector('#til-form [data-bit="18"]').checked = true; document.querySelector('#til-form [data-bit="18"]').dispatchEvent(new Event('change')); document.getElementById('til-save').click();
+    document.getElementById('til-d').value = '5'; document.getElementById('til-d').dispatchEvent(new Event('change'));
+    var tl = S.cur().entries.filter(function (e) { return e.k === 'til'; });
+    ok(tl.length === 2 && tl[0].v.tilb === 3 && tl[1].v.tilb === 4 && document.querySelector('#til-form [data-bit="18"]').checked && /TIL Basic 4/.test(document.getElementById('til-res').textContent), 'TIL: due giorni salvati (3 e 4) e craniectomia riportata nei giorni successivi');
+    document.getElementById('til-d').value = '3'; document.getElementById('til-d').dispatchEvent(new Event('change')); document.querySelector('#til-form [data-bit="11"]').checked = false; document.querySelector('#til-form [data-bit="11"]').dispatchEvent(new Event('change')); document.querySelector('#til-form [data-bit="2"]').checked = true; document.querySelector('#til-form [data-bit="2"]').dispatchEvent(new Event('change')); document.getElementById('til-save').click();
+    tl = S.cur().entries.filter(function (e) { return e.k === 'til'; });
+    ok(tl.length === 2 && tl[0].v.tilb === 2, 'TIL: salvando di nuovo lo stesso giorno il valore viene sostituito, non duplicato');
+    S.addEntry('hd', S.mk(3, '08:00'), { pcti: 20, dose: 2, thr: 22, icp: 18, dur: 600 }); S.addEntry('ghost', S.mk(4, '08:00'), { icp: 15 });
+    BT.showTab('cruscotto', true);
+    ok(document.querySelectorAll('#til-card tbody tr').length === 2 && document.querySelectorAll('#til-chart-c svg rect').length >= 2 && document.querySelectorAll('#til-chart-c svg circle').length === 2 && /18,0/.test(document.getElementById('til-card').textContent), 'Cruscotto: ICP per giornata (sintesi salvata e valore puntuale) accanto al TIL Basic');
+    // onda ICP: lettura, analisi su onda simulata con rapporti noti, marcatori manuali
+    var W2 = BT.wave, wtxt = 'Time,ICP\n'; for (q = 0; q < 300; q++) wtxt += (q * 0.01).toFixed(2) + ',' + (10 + (q % 7)) + '\n';
+    var wp = W2.parseText(wtxt), wg = W2.guess(wp.head), wb = W2.buildSeries(wp, wg, null, 'auto');
+    var wp2 = W2.parseText(new Array(120).join('12,5\n'));
+    ok(wp.head.join() === 'Time,ICP' && wg.time === 0 && wg.icp === 1 && Math.abs(wb.fsAuto - 100) < 0.5 && wp2.head.length === 1 && wp2.headerless && wp2.rows.length === 119, 'file dell\'onda: colonne tempo e ICP riconosciute, frequenza ricavata dal tempo (' + (wb.fsAuto && wb.fsAuto.toFixed(1)) + ' Hz), file a una sola colonna accettato');
+    var WD = W2.demo(), WR = W2.analyze(WD.x, WD.fs), wr = WR.blocks.map(function (b) { return b.ok ? W2.blockStats(b).ratio : NaN; });
+    var wmed = function (a) { a = a.filter(isFinite).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    var wm1 = wmed(wr.slice(0, 10)), wm2 = wmed(wr.slice(10)), wv = wr.filter(isFinite).length;
+    ok(WR.blocks.length === 20 && wv >= 16 && Math.abs(wm1 - WD.expect[0]) < 0.15 && Math.abs(wm2 - WD.expect[1]) < 0.15 && Math.abs(WR.hr - 78) < 3, 'onda simulata: P2/P1 trovato ' + wm1.toFixed(2) + ' e ' + wm2.toFixed(2) + ' contro ' + WD.expect[0].toFixed(2) + ' e ' + WD.expect[1].toFixed(2) + ' veri, ' + wv + ' blocchi su 20, FC ' + WR.hr.toFixed(0));
+    var wbk = WR.blocks.filter(function (b) { return b.ok && b.p2 !== undefined; })[0], wr0 = W2.blockStats(wbk).ratio; wbk.man = { p2: wbk.p1 };
+    ok(Math.abs(W2.blockStats(wbk).ratio - 1) < 1e-9 && W2.blockStats(wbk).manual && wr0 !== 1, 'marcatori manuali: se P2 coincide con P1 il rapporto è 1');
+    // file veri del Cerelink: onda a 100 Hz con data e ora, valori col segno +/−; trend a 10 s con data AAAA/MM/GG
+    var cw = 'Date\tTime\tICP [mmHg]\n'; for (q = 0; q < 120; q++) { var ms = (59 * 1000 + 800 + q * 10) % 60000, sc = Math.floor(ms / 1000); cw += '2026/11/30\t23:59:' + pad2(sc) + '.' + pad2(Math.floor(ms % 1000 / 10)) + '\t' + (q % 2 ? '+' : '-') + '0' + (q % 9) + '.' + (q % 10) + '\n'; }
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    var cp = W2.parseText(cw), cg = W2.guess(cp.head), cb = W2.buildSeries(cp, cg, null, 'auto');
+    ok(cp.delim === '\t' && cp.head.length === 3 && cg.date === 0 && cg.time === 1 && cg.icp === 2 && Math.abs(cb.fsAuto - 100) < 0.6 && cb.x[1] === 1.1 && cb.x[2] === -2.2 && Math.abs(cb.startTod - (23 * 3600 + 59 * 60 + 59.8)) < 0.01, 'file dell\'onda del Cerelink: tab, data, ora con centesimi e valori col segno letti (' + (cb.fsAuto && cb.fsAuto.toFixed(1)) + ' Hz)');
+    var tr = BT.hd.buildFile(BT.hd.parseText('Date\tTime\tICP[mmHg]\tAlarm[H/L]\tMarker[1-99]\n2026/11/22\t18:33:55\t+12.4\t-\t-\n2026/11/22\t18:34:05\t+08.3\t-\t-\n2026/11/23\t18:34:05\t+11.3\t-\t-\n2026/11/23\t18:34:15\t+11.6\t-\t-'), { date: 0, time: 1, icp: 2, co2: -1, abp: -1 });
+    ok(tr.t.length === 4 && Math.abs(tr.t[1] - tr.t[0] - 1 / 6) < 1e-6 && Math.abs(tr.t[2] - tr.t[1] - 1440) < 1e-6 && tr.sig.icp[0] === 12.4, 'trend del Cerelink: date AAAA/MM/GG riconosciute (anche con un giorno di salto) e valori col segno');
+    // schema didattico: due picchi separati = normale (P1 > P2) o ridotta (P2 > P1); una sola cresta arrotondata = P1 e P2 fusi
+    var wpat = WR.blocks.map(function (b) { return b.ok ? W2.blockStats(b).pat : '-'; }), cnt = function (a, v) { return a.filter(function (x) { return x === v; }).length; };
+    ok(cnt(wpat.slice(0, 10), 'normale') >= 8 && cnt(wpat.slice(10), 'ridotta') >= 8 && cnt(wpat, 'fusi') === 0, 'onda simulata: pattern «normale» nella prima metà (' + cnt(wpat.slice(0, 10), 'normale') + '/10) e «ridotta» nella seconda (' + cnt(wpat.slice(10), 'ridotta') + '/10)');
+    var sm6 = new Float64Array(WD.x.length), sw6 = 9; for (q = 0; q < sm6.length; q++) { var a6 = 0, c6 = 0; for (var u6 = Math.max(0, q - sw6); u6 <= Math.min(sm6.length - 1, q + sw6); u6++) { a6 += WD.x[u6]; c6++; } sm6[q] = a6 / c6; }
+    var WS = W2.analyze(sm6, WD.fs), wsp = WS.blocks.map(function (b) { return b.ok ? W2.blockStats(b).pat : '-'; }), wsu = WS.blocks.filter(function (b) { return b.ok; }).length, wsf = cnt(wsp, 'fusi'), WSS = W2.summarize(WS);
+    ok(wsu >= 18 && wsf >= 10 && WSS.pFus >= 50 && W2.verdict(WSS.med, WSS.pFus).cls === 'crit' && /fusi/.test(W2.verdict(NaN, 80).t), 'onda smussata (picchi fusi): ' + wsf + ' blocchi su ' + wsu + ' classificati «P1 e P2 fusi», valutazione critica');
+    ok(isFinite(WSS.med) && WSS.med > 0.3 && WSS.nValid >= 18 && WS.blocks.some(function (b) { return b.ok && b.pat === 'fusi' && isFinite(W2.blockStats(b).ratio); }), 'onda fusa: il rapporto P2/P1 si calcola comunque sui punti di svolta (mediano ' + (isFinite(WSS.med) ? WSS.med.toFixed(2) : '–') + ')');
+    var P1 = W2.analyze(WD.x, WD.fs), P2 = W2.analyze(WD.x, WD.fs), CB = W2.combine([{ startAbs: 3600, res: P2 }, { startAbs: 0, res: P1 }], WD.fs), CS = W2.summarize(CB);
+    ok(CB.parts.length === 2 && CB.blocks.length === 40 && Math.abs(CB.span - 4200) < 1 && CB.blocks[20].tAbs === 3600 && Math.abs(CS.minutes - 20) < 0.01 && CS.nValid >= 32, 'due file consecutivi: ordinati per ora, 40 blocchi su 70 minuti di intervallo, 20 minuti analizzati');
+    ok(W2.verdict(0.8).cls === 'ok' && W2.verdict(1.1).cls === 'warn' && W2.verdict(1.3).cls === 'crit' && W2.verdict(NaN).cls === 'stale' && !!W2.analyze(new Float64Array(2000), 100).err, 'valutazione P2/P1 (1,0 e 1,2) e segnale piatto rifiutato');
+    BT.showTab('onda', true); document.getElementById('wv-demo').click();
+    ok(!!document.getElementById('wv-raw') && document.querySelectorAll('#wv-trend circle[data-b]').length === 20 && document.querySelectorAll('#wv-mean svg path').length >= 2 && document.querySelectorAll('#wave-card .cx-kpis .kpi').length === 5 && /P2\/P1 /.test(document.getElementById('wv-ro').textContent), 'scheda Onda ICP: grafico dell\'onda, pulsazione media con picchi e P2/P1 nel tempo (20 blocchi)');
+    var wsel = W2.state.sel; document.getElementById('wv-bnext').click();
+    ok(W2.state.sel === wsel + 1 || W2.state.sel === wsel, 'navigazione tra i blocchi');
+    document.getElementById('wv-save').click();
+    var we = S.cur().entries.filter(function (e) { return e.k === 'wave'; })[0];
+    ok(we && we.v.p2p1 > 0.3 && we.v.p2p1 < 2 && we.v.dur >= 9 && we.v.amp > 0 && we.t.slice(0, 4) === '2000', 'sintesi dell\'onda salvata nel caso (P2/P1 ' + (we && we.v.p2p1) + ', ampiezza ' + (we && we.v.amp) + ' mmHg)');
+    S.addEntry('wave', S.mk(9, '10:00'), { p2p1: 1.35, dur: 600 });
+    ok(BT.trend.alerts().some(function (a) { return /P2\/P1 mediano 1,35/.test(a.txt) && a.refs.indexOf('ess2023') >= 0; }), '«Da guardare»: P2/P1 da 1,2 in su, con le fonti');
+    ok(BT.NODES.some(function (n) { return n.id === 'p2p1'; }) && BT.blocksFor('p2p1').length >= 6 && BT.blocksFor('onsd').length >= 4 && BT.blocksFor('tcd_icp').length >= 3 && BT.blocksFor('til').length >= 9 && ['caldas2026', 'ess2023', 'b4c2025', 'koziarz2019', 'berhanu2023', 'czosnyka1998', 'bhattacharyay2025'].every(function (r) { return !!BT.REFS[r] && !!BT.REFS[r].pmid; }), 'letteratura: P2/P1, ONSD, stima ICP dal Doppler e TIL con fonti verificate');
+    S.deleteCase('BT-V6'); S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 5. letteratura su ogni elemento
     ok(BT.NODES.every(function (n) { return !!BT.ui.litHtml(n.id); }) && Object.keys(BT.EV).every(function (k) { return BT.blocksFor(k).length; }), 'ogni elemento della mappa e ogni parametro hanno letteratura');
-    ['trend', 'ammissione', 'cruscotto', 'pvindex', 'tappe'].forEach(function (tb) {
+    ['trend', 'ammissione', 'cruscotto', 'pvindex', 'onda', 'til'].forEach(function (tb) {
       BT.showTab(tb, true); var btns = document.querySelectorAll('#tab-' + tb + ' [data-ev]'), empty = [];
       btns.forEach(function (b) { if (!BT.blocksFor(b.dataset.ev).length) empty.push(b.dataset.ev); });
       ok(btns.length > 0 && !empty.length, 'scheda ' + tb + ': ' + btns.length + ' pulsanti «i»' + (empty.length ? ', vuoti: ' + empty.join(',') : ''));

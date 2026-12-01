@@ -1,0 +1,614 @@
+/* BrainTrack: monitoraggio ad alta densità (ICP, pressione arteriosa, EtCO2) nel Cruscotto.
+   - PRx: correlazione mobile di Pearson tra MAP e ICP su 30 medie consecutive di 10 secondi (finestra di 5 minuti), calcolata ogni minuto.
+   - CPP = MAP − ICP. CPPopt: CPP al minimo della curva PRx–CPP su una finestra mobile di 4 ore (Aries 2012), con adattamento a parabola.
+   - Dose di ICP: area sopra soglia (mmHg·h) e % di tempo sopra soglia, per blocchi di 6 ore allineati all'orologio.
+   - CO2Rx: correlazione mobile ICP–EtCO2 su 60 minuti, con la pipeline pubblicata (Gritti 2025, 2026): dati a 5 minuti,
+     interpolazione al minuto, media mobile di 10 minuti, EtCO2 fuori da 10–80 mmHg scartato.
+   Le date dei file servono solo a ordinare i dati e non vengono salvate: resta la giornata di ricovero. */
+(function () {
+  var BT = window.BT, S = BT.store;
+  function $(s) { return document.querySelector(s); }
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+  function nf(v, d) { if (v === null || v === undefined || !isFinite(v)) return '–'; return Number(v).toFixed(d === undefined ? 2 : d).replace('.', ',').replace('-', '−'); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  var TH = 0.25, TH2 = 0.28;                          // CO2Rx: ≈0,25 (Gritti 2026), 0,28 (Gritti 2025)
+  var WIN = 60, SMOOTH = 10, BIN = 5, MINVALID = 48, MAXGAP = 30;   // CO2Rx: finestra, media mobile, passo originale, coppie valide minime, salto massimo da interpolare
+  var PRXW = 30, PRXMIN = 24;                         // PRx: 30 medie da 10 s; minimo di coppie valide (80%)
+  var CPPW = 240, CPPBIN = 5, CPPSTEP = 5;            // CPPopt: finestra di 4 h, classi di CPP da 5 mmHg, ricalcolo ogni 5 minuti (scelte di progetto)
+  var THRS = [18, 20, 22];                            // soglie di ICP proposte per la dose (SIBICC e BTF: 22; studi: 18–20)
+
+  /* ---------- lettura dei file ---------- */
+  function detectDelim(lines) {
+    var c = { '\t': 0, ';': 0, ',': 0 }, k, best = ',';
+    lines.slice(0, 6).forEach(function (l) { for (k in c) c[k] += l.split(k).length - 1; });
+    if (c['\t'] >= c[';'] && c['\t'] >= c[','] && c['\t'] > 0) best = '\t'; else if (c[';'] >= c[','] && c[';'] > 0) best = ';';
+    return best;
+  }
+  function parseText(text) {
+    var lines = String(text).replace(/\r/g, '').split('\n').filter(function (l) { return l.trim() !== ''; });
+    if (lines.length < 3) return { err: 'Il file è vuoto o troppo corto.' };
+    var d = detectDelim(lines), cells = lines.map(function (l) { return l.split(d).map(function (x) { return x.trim().replace(/^"|"$/g, ''); }); });
+    var head = cells[0], rows = cells.slice(1);
+    if (head.length < 2) return { err: 'Non riesco a separare le colonne (attese tabulazioni, punto e virgola o virgole).' };
+    return { delim: d, head: head, rows: rows };
+  }
+  /* riconosce le colonne dall'intestazione; per la pressione arteriosa preferisce la media (MAP) a sistolica e diastolica */
+  function guess(head) {
+    var g = { date: -1, time: -1, icp: -1, co2: -1, abp: -1, temp: -1 }, abpScore = 0;
+    head.forEach(function (h, i) {
+      var s = h.toLowerCase();
+      if (g.date < 0 && /^(date|data|giorno)\b/.test(s)) g.date = i;
+      else if (g.time < 0 && /^(time|ora\b|orario|timestamp|tempo|datetime)/.test(s)) g.time = i;
+      if (g.icp < 0 && /icp|\bpic\b|intracran/.test(s)) g.icp = i;
+      if (g.co2 < 0 && /co2|capno/.test(s)) g.co2 = i;
+      if (g.temp < 0 && /temp|°c|celsius/.test(s)) g.temp = i;
+      var sc = 0;                                                  // MAP o media = 3; ABP senza sistolica/diastolica = 2; altra ABP = 1
+      if (/\bmap\b|\bpam\b|abp[ _\-]?m\b|mean|media/.test(s) && /abp|art|map|pam|press|\bpa\b|ibp/.test(s)) sc = 3;
+      else if (/abp|\bmap\b|\bpam\b|arter|\bpa\b|ibp/.test(s) && !/sys|sist|dias|\bdia\b|\bs\b|\bd\b/.test(s)) sc = 2;
+      else if (/abp|arter/.test(s)) sc = 1;
+      if (sc > abpScore) { abpScore = sc; g.abp = i; }
+    });
+    return g;
+  }
+  function toNum(s, comma) { s = String(s).trim(); if (s === '') return NaN; if (comma) s = s.replace(',', '.'); var x = Number(s); return isFinite(x) ? x : NaN; }
+  function dateFmt(vals) {
+    var iso = vals.some(function (s) { return /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}/.test(s); });
+    if (iso) return 'ymd';
+    var a = 0, b = 0;
+    vals.slice(0, 200).forEach(function (s) { var m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/.exec(s); if (m) { if (+m[1] > 12) a++; if (+m[2] > 12) b++; } });
+    return b > a ? 'mdy' : 'dmy';
+  }
+  function parseDate(s, fmt) {
+    var m;
+    if (fmt === 'ymd') { m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(s); return m ? [+m[1], +m[2], +m[3]] : null; }
+    m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/.exec(s); if (!m) return null;
+    var y = +m[3]; if (y < 100) y += 2000;
+    return fmt === 'mdy' ? [y, +m[1], +m[2]] : [y, +m[2], +m[1]];
+  }
+  /* per ogni segnale richiesto costruisce la serie (minuti dall'origine) a partire dalle colonne scelte */
+  function buildFile(parsed, map) {
+    var comma = parsed.delim !== ',' && parsed.rows.some(function (r) { return /\d,\d/.test(r.join('|')); });
+    var dateCol = map.date >= 0 ? parsed.rows.map(function (r) { return r[map.date] || ''; }) : null;
+    var fmt = dateCol ? dateFmt(dateCol) : null, out = { t: [], sig: {} }, names = ['icp', 'co2', 'abp', 'temp'];
+    names.forEach(function (k) { if (map[k] >= 0) out.sig[k] = []; });
+    var dayAdd = 0, lastTod = -1, bad = 0;
+    for (var i = 0; i < parsed.rows.length; i++) {
+      var r = parsed.rows[i], ts = r[map.time] || '', dstr = dateCol ? dateCol[i] : ts;
+      var tm = /(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?/.exec(ts);
+      if (!tm) { bad++; continue; }
+      var tod = (+tm[1]) * 3600 + (+tm[2]) * 60 + (+(tm[3] || 0)) + (tm[4] ? +('0.' + tm[4]) : 0), ms;
+      var dp = parseDate(dstr, fmt || dateFmt([dstr]));
+      if (dp) ms = Date.UTC(dp[0], dp[1] - 1, dp[2]) + tod * 1000;
+      else { if (lastTod >= 0 && tod < lastTod - 600) dayAdd += 86400; lastTod = tod; ms = (dayAdd + tod) * 1000; }
+      out.t.push(ms / 60000);
+      names.forEach(function (k) { if (map[k] >= 0) out.sig[k].push(toNum(r[map[k]], comma)); });
+    }
+    out.bad = bad; return out;
+  }
+
+  /* ---------- funzioni di base ---------- */
+  function median(a) { if (!a.length) return NaN; var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+  function quant(a, q) { if (!a.length) return NaN; var s = a.slice().sort(function (x, y) { return x - y; }), p = (s.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return s[lo] + (s[hi] - s[lo]) * (p - lo); }
+  function fin(x) { return x !== null && x !== undefined && isFinite(x); }
+  function finite(a) { return a.filter(fin); }
+  function mean(a) { var v = finite(a); return v.length ? v.reduce(function (x, y) { return x + y; }, 0) / v.length : NaN; }
+  function extent(list) { var lo = Infinity, hi = -Infinity; list.forEach(function (a) { for (var i = 0; i < a.length; i++) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; } }); return [lo, hi]; }
+  function medDt(t) { var d = []; for (var i = 1; i < t.length; i++) if (t[i] > t[i - 1]) d.push(t[i] - t[i - 1]); return d.length ? median(d) : NaN; }   // passo di campionamento, in minuti
+  function clean(s, lo, hi) { return { t: s.t, v: s.v.map(function (x) { return (fin(x) && x >= lo && x <= hi) ? x : NaN; }) }; }
+  /* medie su intervalli di 1/per minuto: per=6 → 10 secondi, per=1 → 1 minuto. b0 è l'indice del primo intervallo */
+  function binMean(t, v, per) {
+    var sum = {}, cnt = {}, lo = Infinity, hi = -Infinity, i;
+    for (i = 0; i < t.length; i++) if (fin(v[i])) { var b = Math.floor(t[i] * per); sum[b] = (sum[b] || 0) + v[i]; cnt[b] = (cnt[b] || 0) + 1; if (b < lo) lo = b; if (b > hi) hi = b; }
+    if (lo === Infinity) return { b0: 0, v: [] };
+    var out = new Array(hi - lo + 1); for (i = 0; i < out.length; i++) out[i] = NaN;
+    Object.keys(sum).forEach(function (k) { out[k - lo] = sum[k] / cnt[k]; });
+    return { b0: lo, v: out };
+  }
+  /* medie su intervalli di 5 minuti (se i dati sono più fitti) per riprodurre il passo dell'articolo del CO2Rx */
+  function bin5(t, v) {
+    var d = medDt(t);
+    if (!(d < 4.5)) return { t: t, v: v };
+    var b = binMean(t, v, 1 / BIN), tt = [], vv = [];
+    b.v.forEach(function (x, i) { if (fin(x)) { tt.push((b.b0 + i) * BIN + BIN / 2); vv.push(x); } });
+    return { t: tt, v: vv };
+  }
+  /* interpolazione lineare sulla griglia al minuto, solo tra due punti validi distanti al massimo MAXGAP minuti */
+  function toGrid(t, v, t0, n) {
+    var g = new Array(n), i;
+    for (i = 0; i < n; i++) g[i] = NaN;
+    var P = []; for (i = 0; i < t.length; i++) if (fin(v[i])) P.push([t[i], v[i]]);
+    for (i = 0; i + 1 < P.length; i++) {
+      var a = P[i], b = P[i + 1]; if (b[0] - a[0] > MAXGAP) continue;
+      for (var m = Math.max(0, Math.ceil(a[0] - t0)); m < n && t0 + m <= b[0]; m++) if (t0 + m >= a[0]) g[m] = a[1] + (b[1] - a[1]) * ((t0 + m - a[0]) / (b[0] - a[0] || 1));
+    }
+    return g;
+  }
+  /* serie al minuto per i grafici: media del minuto se i dati sono fitti, altrimenti interpolazione */
+  function grid1(s, t0, n) {
+    var g = new Array(n), i;
+    if (!(medDt(s.t) > 1.5)) { var b = binMean(s.t, s.v, 1); for (i = 0; i < n; i++) { var x = b.v[t0 + i - b.b0]; g[i] = fin(x) ? x : NaN; } return g; }
+    var f = bin5(s.t, s.v); return toGrid(f.t, f.v, t0, n);
+  }
+  function movmean(a, w) {
+    var n = a.length, o = new Array(n), h = w / 2, i, j;
+    for (i = 0; i < n; i++) { var s = 0, c = 0; for (j = Math.max(0, Math.ceil(i - h)); j <= Math.min(n - 1, Math.floor(i + h)); j++) if (fin(a[j])) { s += a[j]; c++; } o[i] = c >= w / 2 ? s / c : NaN; }
+    return o;
+  }
+  function pearson(x, y) {
+    var n = 0, sx = 0, sy = 0, i;
+    for (i = 0; i < x.length; i++) if (fin(x[i]) && fin(y[i])) { n++; sx += x[i]; sy += y[i]; }
+    if (n < 3) return NaN;
+    var mx = sx / n, my = sy / n, sxy = 0, sxx = 0, syy = 0;
+    for (i = 0; i < x.length; i++) if (fin(x[i]) && fin(y[i])) { var dx = x[i] - mx, dy = y[i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+    return (sxx > 1e-12 && syy > 1e-12) ? sxy / Math.sqrt(sxx * syy) : NaN;
+  }
+  function movcorr(a, b, w, minValid) {
+    var n = a.length, o = new Array(n), i;
+    for (i = 0; i < n; i++) {
+      if (i < w - 1) { o[i] = NaN; continue; }
+      var xs = a.slice(i - w + 1, i + 1), ys = b.slice(i - w + 1, i + 1), c = 0;
+      for (var j = 0; j < w; j++) if (fin(xs[j]) && fin(ys[j])) c++;
+      o[i] = c >= minValid ? pearson(xs, ys) : NaN;
+    }
+    return o;
+  }
+
+  /* ---------- PRx: 30 medie consecutive di 10 s di MAP e ICP, correlazione di Pearson, una volta al minuto ---------- */
+  function prxCalc(icp, abp, t0, n) {
+    var a = binMean(icp.t, icp.v, 6), b = binMean(abp.t, abp.v, 6), out = new Array(n);
+    for (var m = 0; m < n; m++) {
+      var e = (t0 + m) * 6 + 5, xs = [], ys = [];                // finestra «all'indietro»: l'ultimo intervallo da 10 s è la fine del minuto m
+      for (var j = e - PRXW + 1; j <= e; j++) { var x = a.v[j - a.b0], y = b.v[j - b.b0]; if (fin(x) && fin(y)) { xs.push(x); ys.push(y); } }
+      out[m] = xs.length >= PRXMIN ? pearson(ys, xs) : NaN;
+    }
+    return out;
+  }
+  /* ---------- CPPopt: parabola sui valori medi di PRx per classi di CPP della finestra di 4 ore ---------- */
+  function det3(m) { return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]); }
+  function fitParabola(xs, ys, ws) {                             // minimi quadrati pesati: y = a·z² + b·z + c, con z = x − media pesata di x
+    var sw = 0, sx = 0, i; for (i = 0; i < xs.length; i++) { sw += ws[i]; sx += ws[i] * xs[i]; }
+    var mx = sx / sw, s = [0, 0, 0, 0, 0], t = [0, 0, 0];
+    for (i = 0; i < xs.length; i++) { var z = xs[i] - mx, w = ws[i]; s[0] += w; s[1] += w * z; s[2] += w * z * z; s[3] += w * z * z * z; s[4] += w * z * z * z * z; t[0] += w * ys[i]; t[1] += w * z * ys[i]; t[2] += w * z * z * ys[i]; }
+    var A = [[s[4], s[3], s[2]], [s[3], s[2], s[1]], [s[2], s[1], s[0]]], rhs = [t[2], t[1], t[0]], D = det3(A);   // equazioni normali: Σw·z²·y, Σw·z·y, Σw·y
+    if (Math.abs(D) < 1e-9) return null;
+    function rep(k) { return det3(A.map(function (r, i) { var c = r.slice(); c[k] = rhs[i]; return c; })) / D; }
+    return { a: rep(0), b: rep(1), c: rep(2), mx: mx };
+  }
+  function cppoptAt(cpp, prx, m1) {
+    var bins = {}, i, lo = Math.max(0, m1 - CPPW + 1);
+    for (i = lo; i <= m1; i++) if (fin(cpp[i]) && fin(prx[i])) { var k = Math.round(cpp[i] / CPPBIN) * CPPBIN; (bins[k] = bins[k] || { s: 0, n: 0 }); bins[k].s += prx[i]; bins[k].n++; }
+    var pts = Object.keys(bins).map(Number).sort(function (a, b) { return a - b; }).filter(function (k) { return bins[k].n >= 5; }).map(function (k) { return { x: k, y: bins[k].s / bins[k].n, n: bins[k].n }; });
+    var r = { ok: false, pts: pts, why: '' };
+    if (pts.length < 4 || pts[pts.length - 1].x - pts[0].x < 15) { r.why = 'variazione di CPP insufficiente nella finestra (servono almeno 4 classi da 5 mmHg e 15 mmHg di escursione)'; return r; }
+    var f = fitParabola(pts.map(function (p) { return p.x; }), pts.map(function (p) { return p.y; }), pts.map(function (p) { return p.n; }));
+    r.fit = f;
+    if (!f || !(f.a > 1e-5)) { r.why = 'la curva PRx–CPP non ha forma a U'; return r; }
+    var xv = f.mx - f.b / (2 * f.a);
+    if (xv < pts[0].x || xv > pts[pts.length - 1].x) { r.why = 'il minimo cade fuori dall\'intervallo di CPP osservato'; return r; }
+    function at(x) { var z = x - f.mx; return f.a * z * z + f.b * z + f.c; }
+    if (Math.max(at(pts[0].x), at(pts[pts.length - 1].x)) - at(xv) < 0.05) { r.why = 'la curva è troppo piatta (il minimo è meno di 0,05 sotto i bordi)'; return r; }
+    r.ok = true; r.v = xv; return r;
+  }
+  function cppoptSeries(cpp, prx, n) {
+    var out = new Array(n), m, k; for (m = 0; m < n; m++) out[m] = NaN;
+    for (m = CPPW - 1; m < n; m += CPPSTEP) { var r = cppoptAt(cpp, prx, m); if (r.ok) for (k = m; k < Math.min(n, m + CPPSTEP); k++) out[k] = r.v; }
+    return out;
+  }
+
+  /* ---------- dose di ICP per blocchi di 6 ore allineati all'orologio (startMin = minuto del giorno dell'inizio) ---------- */
+  function doseBlocks(icp, startMin, thr) {
+    var out = [], n = icp.length, i = 0;
+    while (i < n) {
+      var abs = startMin + i, b = Math.floor(abs / 360), j = Math.min(n, i + ((b + 1) * 360 - abs)), nv = 0, na = 0, dose = 0;
+      for (var k = i; k < j; k++) if (fin(icp[k])) { nv++; if (icp[k] > thr) { na++; dose += (icp[k] - thr) / 60; } }
+      out.push({ i0: i, i1: j, span: j - i, nv: nv, na: na, dose: dose, pct: nv ? 100 * na / nv : NaN, full: (j - i) === 360 && nv >= 0.8 * 360 });
+      i = j;
+    }
+    return out;
+  }
+
+  /* ---------- analisi completa ---------- */
+  /* sig: { icp: {t:[min], v:[]}, abp?: {...}, co2?: {...} }; restituisce le serie al minuto e gli indici */
+  function analyze(sig) {
+    if (!sig.icp) return { err: 'Serve una colonna ICP.' };
+    var icp = clean(sig.icp, -10, 120), abp = sig.abp ? clean(sig.abp, 20, 250) : null, co2 = sig.co2 ? clean(sig.co2, 10, 80) : null, tmp = sig.temp ? clean(sig.temp, 25, 45) : null;
+    var ex = extent([icp.t].concat(abp ? [abp.t] : []).concat(co2 ? [co2.t] : []));   // la temperatura non allunga l'intervallo
+    if (!isFinite(ex[0])) return null;
+    var t0 = Math.ceil(ex[0]), n = Math.floor(ex[1]) - t0 + 1;
+    if (n < 30) return { err: 'Registrazione troppo breve: servono almeno 30 minuti di dati.' };
+    var res = { t0: t0, n: n, hasAbp: !!abp, hasCo2: !!co2, hasPrx: false, hasRx: false, hasTemp: false, notes: [] };
+    if (tmp) { var tp = { t: [], v: [] }; tmp.t.forEach(function (x, i) { if (fin(tmp.v[i]) && x - t0 >= -30 && x - t0 <= n + 30) { tp.t.push(x - t0); tp.v.push(tmp.v[i]); } }); if (tp.t.length) { res.hasTemp = true; res.tempPts = tp; } }
+    res.icp = grid1(icp, t0, n);
+    if (abp) {
+      res.map = grid1(abp, t0, n);
+      res.cpp = res.map.map(function (x, i) { return fin(x) && fin(res.icp[i]) ? x - res.icp[i] : NaN; });
+      var sI = medDt(icp.t) * 60, sA = medDt(abp.t) * 60;
+      if (sI <= 15 && sA <= 15) {
+        res.hasPrx = true; res.prx = prxCalc(icp, abp, t0, n); res.prxS = movmean(res.prx, 10);
+        res.cppopt = cppoptSeries(res.cpp, res.prx, n); res.curve = cppoptAt(res.cpp, res.prx, n - 1);
+        if (n < CPPW) res.notes.push('CPPopt non calcolato: servono almeno 4 ore di registrazione.');
+      } else res.notes.push('PRx non calcolato: servono medie a 10 secondi o più fitte (nel file ICP un campione ogni ' + nf(sI, 0) + ' s, nella pressione arteriosa ogni ' + nf(sA, 0) + ' s).');
+    }
+    if (co2) {
+      if (n < WIN + 5) res.notes.push('CO2Rx non calcolato: servono almeno ' + (WIN + 5) + ' minuti di dati.');
+      else {
+        var I = bin5(icp.t, icp.v), C = bin5(co2.t, co2.v), gi = toGrid(I.t, I.v, t0, n), gc = toGrid(C.t, C.v, t0, n);
+        res.icpC = gi; res.co2 = gc; res.hasRx = true; res.rx = movcorr(movmean(gi, SMOOTH), movmean(gc, SMOOTH), WIN, MINVALID);
+      }
+    }
+    if (!res.hasPrx && !res.hasRx && !res.hasAbp && !co2) res.notes.push('Solo ICP: si calcolano la dose e il tempo sopra soglia. Per PRx servono anche la pressione arteriosa, per CO2Rx l\'EtCO2.');
+    return res;
+  }
+
+  var ROIS = [
+    { id: 'fav', t: 'ICP ≤ 20 e EtCO2 30–40', ok: function (i, c) { return i <= 20 && c >= 30 && c <= 40; }, ref: 'mediana 0,27 (IQR 0,20–0,37)', read: 'Favorevole' },
+    { id: 'a', t: 'ICP > 20 e EtCO2 30–40', ok: function (i, c) { return i > 20 && c >= 30 && c <= 40; }, ref: 'mediana 0,15 (IQR 0,11–0,23)', read: 'Prevalentemente sfavorevole' },
+    { id: 'b', t: 'ICP > 20 e EtCO2 20–30', ok: function (i, c) { return i > 20 && c >= 20 && c < 30; }, ref: 'mediana 0,09 (IQR −0,02–0,15)', read: 'Sfavorevole' },
+    { id: 'c', t: 'ICP ≤ 20 e EtCO2 > 45', ok: function (i, c) { return i <= 20 && c > 45; }, ref: 'valori verso 0', read: 'Potenzialmente favorevole, con possibile sovradistensione' },
+    { id: 'd', t: 'ICP > 30 e EtCO2 > 45', ok: function (i, c) { return i > 30 && c > 45; }, ref: 'valori verso 0', read: 'Potenzialmente sfavorevole, quadro incerto' }
+  ];
+  /* soglie di PRx, ICP, CPP e CPPopt dalla letteratura (studi osservazionali sul trauma cranico), con i minuti della registrazione in ciascuna zona */
+  var PRXROWS = [
+    { t: 'PRx > 0,05', f: function (p) { return p > 0.05; }, ref: 'soglia per l\'esito sfavorevole a 6 mesi (coorti miste)', src: ['sorr2012'] },
+    { t: 'PRx > 0,25', f: function (p) { return p > 0.25; }, ref: 'soglia per la mortalità (coorti miste)', src: ['sorr2012'] },
+    { t: 'PRx > 0,30', f: function (p) { return p > 0.3; }, ref: 'autoregolazione alterata: con questa soglia l\'ICP elevata era peggio tollerata', src: ['akerlund2020'] },
+    { t: 'PRx > 0,35', f: function (p) { return p > 0.35; }, ref: 'soglia per la sopravvivenza (0,35) nei non craniectomizzati e nella coorte multicentrica canadese; 0,325 per l\'esito favorevole', src: ['zeiler2018', 'stein2024'] },
+    { t: 'ICP > 20 e PRx > 0', f2: function (p, i) { return i > 20 && p > 0; }, ref: 'zona associata a esito sfavorevole nelle mappe di calore', src: ['svedung2024'] },
+    { t: 'CPP < 70 e PRx > 0,2', f3: function (p, i, c) { return c < 70 && p > 0.2; }, ref: 'zona associata a esito sfavorevole (con PRx 0,2–0,4)', src: ['svedung2024'] },
+    { t: 'CPP < CPPopt − 5', fd: function (d) { return d < -5; }, ref: 'per episodi di 30 minuti associato a esito sfavorevole; sotto il CPPopt gli esiti peggiorano, sopra in genere no', src: ['svedung2024', 'bogli2025', 'aries2012'] }
+  ];
+
+  function summarize(res, opt) {
+    var s = { n: res.n, thr: opt.thr, icpMean: mean(res.icp) }, i;
+    s.blocks = doseBlocks(res.icp, opt.startMin, opt.thr);
+    var nv = 0, na = 0, dose = 0; s.blocks.forEach(function (b) { nv += b.nv; na += b.na; dose += b.dose; });
+    s.dose = dose; s.pctI = nv ? 100 * na / nv : NaN;
+    if (res.hasAbp) s.cppMean = mean(res.cpp);
+    if (res.hasTemp) {                                   // temperatura: media per ora dell'orologio (tendenza a media densità)
+      var by = {}, tp = res.tempPts; tp.t.forEach(function (x, k) { var hh = Math.floor((opt.startMin + x) / 60); (by[hh] = by[hh] || []).push(tp.v[k]); });
+      s.tempH = Object.keys(by).map(Number).sort(function (a, b) { return a - b; }).map(function (hh) { return { h: hh, x0: Math.max(0, hh * 60 - opt.startMin), x1: Math.min(res.n - 1, (hh + 1) * 60 - opt.startMin), v: mean(by[hh]), n: by[hh].length }; });
+      s.tempMean = mean(s.tempH.map(function (q) { return q.v; })); s.tempMax = Math.max.apply(null, s.tempH.map(function (q) { return q.v; })); s.nT38 = s.tempH.filter(function (q) { return q.v > 38; }).length;
+    }
+    if (res.hasPrx) {
+      var v = finite(res.prx);
+      s.px = { nvalid: v.length, pctValid: 100 * v.length / res.n };
+      if (v.length) { s.px.med = median(v); s.px.q1 = quant(v, 0.25); s.px.q3 = quant(v, 0.75); }
+      s.px.rows = PRXROWS.map(function (r) {
+        var cnt = 0, den = 0;
+        for (i = 0; i < res.n; i++) {
+          var p = res.prx[i], ic = res.icp[i], cp = res.cpp[i], co = res.cppopt[i];
+          if (r.fd) { if (fin(co) && fin(cp)) { den++; if (r.fd(cp - co)) cnt++; } continue; }
+          if (!fin(p)) continue;
+          if (r.f) { den++; if (r.f(p)) cnt++; } else if (r.f2) { if (fin(ic)) { den++; if (r.f2(p, ic)) cnt++; } } else if (r.f3) { if (fin(cp)) { den++; if (r.f3(p, ic, cp)) cnt++; } }
+        }
+        return { r: r, n: cnt, den: den, pct: den ? 100 * cnt / den : NaN };
+      });
+      s.px.p25 = s.px.rows[1].pct;
+      var ok = finite(res.cppopt); s.cppoptPct = 100 * ok.length / res.n; s.cppoptLast = ok.length ? ok[ok.length - 1] : NaN;
+    }
+    if (res.hasRx) {
+      var w = finite(res.rx);
+      s.cx = { nvalid: w.length, pctValid: 100 * w.length / res.n };
+      if (w.length) {
+        s.cx.med = median(w); s.cx.q1 = quant(w, 0.25); s.cx.q3 = quant(w, 0.75);
+        s.cx.p25 = 100 * w.filter(function (x) { return x >= TH; }).length / w.length; s.cx.p28 = 100 * w.filter(function (x) { return x >= TH2; }).length / w.length;
+        s.cx.meanCo2 = mean(res.co2);
+        s.cx.rois = ROIS.map(function (r) {
+          var vals = []; res.rx.forEach(function (x, k) { if (fin(x) && fin(res.icpC[k]) && fin(res.co2[k]) && r.ok(res.icpC[k], res.co2[k])) vals.push(x); });
+          return { r: r, n: vals.length, med: median(vals), q1: quant(vals, 0.25), q3: quant(vals, 0.75) };
+        });
+      }
+    }
+    return s;
+  }
+  function verdictCx(med) {
+    if (!fin(med)) return { cls: 'stale', t: 'CO2Rx non valutabile: dati insufficienti o EtCO2 quasi costante nelle finestre.' };
+    if (med >= TH2) return { cls: 'ok', t: 'CO2Rx sopra la soglia di 0,28 (Gritti 2025): reattività alla CO2 conservata nel periodo.' };
+    if (med >= TH) return { cls: 'ok', t: 'CO2Rx vicino alla soglia di reattività conservata (≈ 0,25–0,28).' };
+    if (med > 0) return { cls: 'warn', t: 'CO2Rx sotto la soglia di ≈ 0,25: reattività alla CO2 ridotta.' };
+    return { cls: 'crit', t: 'CO2Rx zero o negativo: reattività alterata o indice non interpretabile. Controlla artefatti e quanta variabilità di EtCO2 c\'è nelle finestre.' };
+  }
+  function verdictPx(med) {
+    if (!fin(med)) return { cls: 'stale', t: 'PRx non valutabile: dati insufficienti.' };
+    if (med > 0.25) return { cls: 'crit', t: 'PRx mediano sopra 0,25: autoregolazione alterata (soglia associata alla mortalità nelle coorti di trauma cranico).' };
+    if (med > 0.05) return { cls: 'warn', t: 'PRx mediano tra 0,05 e 0,25: zona intermedia, autoregolazione possibilmente imperfetta (0,05 è la soglia associata all\'esito sfavorevole).' };
+    return { cls: 'ok', t: 'PRx mediano fino a 0,05: valori associati a esito favorevole nelle coorti di trauma cranico.' };
+  }
+
+  /* serie simulata per la dimostrazione: 12 ore a 10 secondi. CPPopt ≈ 80 mmHg; EtCO2 con ICP reattiva solo nelle prime 4 ore;
+     ICP con un'onda lenta che supera 22 mmHg a tratti */
+  function demo(seed) {
+    var t = [], icp = [], abp = [], co2 = [], r = seed || 1, x = 35, target = 35, nm = 0, ni = 0;
+    function rnd() { r = (r * 16807) % 2147483647; return r / 2147483647; }
+    for (var m = 0; m < 12 * 360; m++) {
+      var min = m / 6; if (m % 240 === 0) target = 29 + rnd() * 12;
+      x += (target - x) * 0.01 + (rnd() - 0.5) * 0.15;
+      var slow = 92 + 16 * Math.sin(min / 90); nm = 0.9 * nm + (rnd() - 0.5) * 3;
+      var mp = slow + nm + 5 * Math.sin(min * 2 * Math.PI / 3.1) + 3 * Math.sin(min * 2 * Math.PI / 1.3);
+      var cppS = slow - 14, k = Math.max(0, 0.45 * Math.pow((cppS - 80) / 18, 2) - 0.02);   // accoppiamento passivo minimo a CPP 80
+      ni = 0.5 * ni + (rnd() - 0.5) * 4;
+      var ic = 11 + 13 * Math.pow(Math.sin(min / 110 + 0.5), 2) + (min < 240 ? 0.9 : 0) * (x - 35) + k * (mp - slow) + ni;
+      t.push(min); co2.push(x); abp.push(mp); icp.push(ic);
+    }
+    var tt = [], tv = []; for (var q = 0; q < 12 * 6; q++) { var mn = q * 10; tt.push(mn); tv.push(36.9 + 0.3 * Math.sin(mn / 200) + (mn > 420 && mn < 560 ? 1.5 * Math.sin(Math.PI * (mn - 420) / 140) : 0)); }
+    return { icp: { t: t, v: icp }, abp: { t: t, v: abp }, co2: { t: t, v: co2 }, temp: { t: tt, v: tv } };
+  }
+
+  /* ---------- scheda nel Cruscotto ---------- */
+  var st = { files: [], res: null, sum: null, start: null, thr: 22, msg: '', err: '' };
+  function lastDay() { var c = S.cur(); return c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1; }
+  function startMin() { var h = st.start ? st.start.hm : '00:00'; return (+h.slice(0, 2)) * 60 + (+h.slice(3)); }
+  function opts() { return { thr: st.thr, startMin: startMin() }; }
+
+  function selOpts(head, sel, withNone) {
+    return (withNone ? '<option value="-1">non presente</option>' : '') + head.map(function (h, i) { return '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h || ('colonna ' + (i + 1))) + '</option>'; }).join('');
+  }
+  function fileBlock(f, i) {
+    var m = f.map;
+    return '<div class="cx-file" data-f="' + i + '"><div class="cx-fh"><b>' + esc(f.name) + '</b><span class="small">' + f.parsed.rows.length + ' righe · separatore «' + (f.parsed.delim === '\t' ? 'tab' : f.parsed.delim) + '»</span><button class="lnk del" data-rm="' + i + '">Rimuovi</button></div>' +
+      '<div class="f-grid">' +
+      '<label class="f-lab"><span class="f-name">Data (facoltativa)</span><select data-k="date">' + selOpts(f.parsed.head, m.date, true) + '</select></label>' +
+      '<label class="f-lab"><span class="f-name">Ora o data-ora</span><select data-k="time">' + selOpts(f.parsed.head, m.time, false) + '</select></label>' +
+      '<label class="f-lab"><span class="f-name">ICP</span><select data-k="icp">' + selOpts(f.parsed.head, m.icp, true) + '</select></label>' +
+      '<label class="f-lab"><span class="f-name">Pressione arteriosa media (MAP)</span><select data-k="abp">' + selOpts(f.parsed.head, m.abp, true) + '</select></label>' +
+      '<label class="f-lab"><span class="f-name">EtCO2 (facoltativa)</span><select data-k="co2">' + selOpts(f.parsed.head, m.co2, true) + '</select></label>' +
+      '<label class="f-lab"><span class="f-name">Temperatura (facoltativa, media oraria)</span><select data-k="temp">' + selOpts(f.parsed.head, m.temp, true) + '</select></label></div></div>';
+  }
+  function legend() {
+    function k(c, t, dash) { return '<span><i style="' + (dash ? 'background:none;border-top:2px dashed ' + c : 'background:' + c) + '"></i>' + t + '</span>'; }
+    var r = st.res, h = k('var(--s-icp)', 'ICP');
+    if (r.hasAbp) h += k('var(--s-map)', 'MAP') + k('var(--s-cpp)', 'CPP') + (r.hasPrx ? k('var(--s-cpp)', 'CPPopt', true) : '');
+    if (r.hasPrx) h += k('var(--s-prx)', 'PRx (media mobile 10 min)');
+    if (r.hasRx) h += k('var(--warn)', 'CO2Rx') + k('var(--accent)', 'EtCO2');
+    if (r.hasTemp) h += k('#E39A4A', 'Temperatura (media oraria)');
+    return '<div class="hd-leg">' + h + '</div>';
+  }
+  function heatBlock(id, title, ev, note) { return '<div class="cx-heat"><h4>' + title + ' ' + BT.evBtn(ev) + '</h4><div id="' + id + '"></div><p class="small">' + note + '</p></div>'; }
+
+  function render() {
+    var host = $('#hd-card'); if (!host) return;
+    if (/[?&]cxdemo/.test(location.search) && !st.res && !st.demoDone) { st.demoDone = true; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); return; }   // ?cxdemo: apre già calcolato con dati simulati
+    var h = '<div class="cx-head"><div><p class="eyebrow">Monitoraggio ad alta densità</p><h3>ICP, pressione arteriosa, PRx, CO2Rx e dose di ICP ' + BT.evBtn('prx') + '</h3>' +
+      '<p class="small" style="max-width:74ch">Carica i file dei monitor: l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi), CPPopt (4 ore), dose di ICP per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
+    h += '<div class="f-act"><label class="btn primary file">Carica file ICP / pressione / EtCO2<input type="file" id="hd-file" accept=".csv,.tsv,.txt,text/csv,text/plain" multiple hidden></label><button class="btn" id="hd-demo">Prova con dati simulati</button></div>' +
+      '<p class="small">Si possono caricare più file (per esempio ICP da Cerelink e pressione arteriosa dal monitor). Per il PRx servono medie a 10 secondi o più fitte. Le date presenti nei file servono solo a ordinare i dati: non vengono salvate, resta la giornata di ricovero.</p>';
+    if (st.err) h += '<p class="f-msg bad">' + esc(st.err) + '</p>';
+    if (st.files.length) {
+      h += st.files.map(fileBlock).join('');
+      h += '<div class="f-top" style="margin-top:12px"><label class="f-lab">Giornata di ricovero dell\'inizio registrazione<input type="number" id="hd-day" min="1" max="99" value="' + (st.start ? st.start.d : lastDay()) + '"></label><label class="f-lab">Ora di inizio<input type="time" id="hd-hm" value="' + (st.start ? st.start.hm : '08:00') + '"></label></div>' +
+        '<div class="f-act"><button class="btn primary" id="hd-go">Calcola</button></div>';
+    }
+    if (st.res && st.sum) {
+      var s = st.sum, r = st.res, vp = r.hasPrx && s.px ? verdictPx(s.px.med) : null, vc = r.hasRx && s.cx ? verdictCx(s.cx.med) : null;
+      h += '<div class="cx-res"><div class="cx-kpis">';
+      if (r.hasPrx && s.px) h += '<div class="kpi"><span class="eyebrow">PRx mediano</span><span class="kv" style="color:var(--s-prx)">' + nf(s.px.med, 2) + '</span><span class="pill ' + vp.cls + '">' + (s.px.med > 0.25 ? 'alterato' : s.px.med > 0.05 ? 'intermedio' : 'conservato') + '</span><span class="small">IQR ' + nf(s.px.q1, 2) + '–' + nf(s.px.q3, 2) + ' · tempo > 0,25: ' + nf(s.px.p25, 0) + '%</span></div>';
+      if (r.hasAbp) h += '<div class="kpi"><span class="eyebrow">CPP medio</span><span class="kv" style="color:var(--s-cpp)">' + nf(s.cppMean, 0) + '<small>mmHg</small></span>' + (r.hasPrx ? '<span class="small">CPPopt ' + (fin(s.cppoptLast) ? nf(s.cppoptLast, 0) + ' (ultimo valido) · disponibile ' + nf(s.cppoptPct, 0) + '% del tempo' : 'non determinabile') + '</span>' : '') + '</div>';
+      if (r.hasRx && s.cx) h += '<div class="kpi"><span class="eyebrow">CO2Rx mediano</span><span class="kv" style="color:var(--warn)">' + nf(s.cx.med, 2) + '</span><span class="pill ' + vc.cls + '">' + (s.cx.med >= TH2 ? 'conservato' : s.cx.med >= TH ? 'vicino alla soglia' : s.cx.med > 0 ? 'ridotto' : 'alterato') + '</span><span class="small">IQR ' + nf(s.cx.q1, 2) + '–' + nf(s.cx.q3, 2) + ' · tempo ≥ 0,25: ' + nf(s.cx.p25, 0) + '%</span></div>';
+      h += '<div class="kpi"><span class="eyebrow">ICP sopra ' + s.thr + '</span><span class="kv">' + nf(s.pctI, 0) + '<small>% del tempo</small></span><span class="small">dose ' + nf(s.dose, 1) + ' mmHg·h · ICP medio ' + nf(s.icpMean, 1) + '</span></div>' +
+        (r.hasTemp && s.tempH ? '<div class="kpi"><span class="eyebrow">Temperatura</span><span class="kv" style="color:#E39A4A">' + nf(s.tempMean, 1) + '<small>°C medi</small></span><span class="pill ' + (s.nT38 ? 'warn' : 'ok') + '">' + (s.nT38 ? s.nT38 + ' ore sopra 38,0' : 'sempre ≤ 38,0') + '</span><span class="small">massima ' + nf(s.tempMax, 1) + ' · ' + s.tempH.length + ' medie orarie</span></div>' : '') +
+        '<div class="kpi"><span class="eyebrow">Analizzato</span><span class="kv">' + nf(r.n / 60, 1) + '<small>h</small></span>' + (s.px ? '<span class="small">PRx valido ' + nf(s.px.pctValid, 0) + '%</span>' : '') + (s.cx ? '<span class="small">CO2Rx valido ' + nf(s.cx.pctValid, 0) + '%</span>' : '') + '</div></div>';
+      if (vp) h += '<p class="cx-verdict ' + vp.cls + '">' + esc(vp.t) + ' <span class="small">Soglie da studi osservazionali sul trauma cranico, non validate come obiettivo di terapia.</span></p>';
+      if (vc) h += '<p class="cx-verdict ' + vc.cls + '">' + esc(vc.t) + ' <span class="small">Soglie: 0,28 (Gritti 2025), ≈ 0,25 (Gritti 2026). Mediana del CO2Rx medio per paziente nell\'articolo: 0,27 con esito non fatale, 0,17 fatale.</span></p>';
+      r.notes.forEach(function (n) { h += '<p class="small">' + esc(n) + '</p>'; });
+      h += '<div class="f-act" style="margin:6px 0 2px"><label class="f-lab" style="flex-direction:row;gap:8px;align-items:center">Soglia di ICP per la dose <select id="hd-thr">' + THRS.map(function (x) { return '<option' + (x === st.thr ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select> mmHg ' + BT.evBtn('dose') + '</label></div>' +
+        '<div class="cx-charts"><div id="hd-ts"></div><p class="tp-t" id="hd-ro" style="min-height:20px"></p>' + legend() + '</div>' +
+        '<p class="small">PRx: sopra 0,25 l\'autoregolazione è alterata, quindi peggio verso l\'alto. CO2Rx: sopra 0,25–0,28 la reattività alla CO2 è conservata, quindi meglio verso l\'alto. La fascia tra 0,05 e 0,25 è la zona intermedia del PRx. Se in una finestra due segnali hanno solo andamenti lenti e quasi lineari, la correlazione può risultare alta per coincidenza: guarda sempre il grafico.</p>';
+      h += '<div class="hd-heats">';
+      if (r.hasRx && s.cx) h += heatBlock('hd-heat-c', 'Mappa ICP × EtCO2 · CO2Rx', 'co2rx', 'Ogni cella è la mediana del CO2Rx nei minuti con quei valori di ICP ed EtCO2 (celle da almeno 10 minuti). Linee tratteggiate: ICP 20 mmHg ed EtCO2 30 e 40 mmHg, come nelle zone dell\'articolo.');
+      if (r.hasPrx && s.px) h += heatBlock('hd-heat-p', 'Mappa CPP × ICP · PRx', 'prx', 'Ogni cella è la mediana del PRx nei minuti con quei valori di CPP e di ICP (celle da almeno 10 minuti): più rosso = più alterato. Linee: ICP 20 mmHg e CPP 60 e 70 mmHg. Scelta di progetto, modellata sulla mappa del CO2Rx: la letteratura usa mappe di durata e intensità.');
+      h += '</div>';
+      if (r.hasPrx && s.px) {
+        h += '<h4 style="margin-top:18px">Soglie di PRx e CPPopt in questa registrazione ' + BT.evBtn('prx') + '</h4><div class="reg-w"><table class="reg"><thead><tr><th>Zona</th><th>Cosa indica nelle coorti</th><th>Fonti</th><th>Minuti</th><th>% del tempo</th></tr></thead><tbody>' +
+          s.px.rows.map(function (q) { return '<tr><td>' + q.r.t + '</td><td class="small">' + q.r.ref + '</td><td class="lr">' + q.r.src.map(function (id) { return BT.ui.refA(id); }).join('') + '</td><td class="mono">' + q.n + '</td><td class="mono">' + (q.den ? nf(q.pct, 0) + '%' : '<span class="small">non calcolabile</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+          '<p class="small">Le percentuali sono sui minuti in cui servono entrambi i valori. Tutte le soglie vengono da studi osservazionali sul trauma cranico: nessuna è validata per guidare la terapia, e con altre patologie l\'evidenza è limitata. L\'ultima riga richiede un CPPopt calcolabile.</p>' +
+          '<h4 style="margin-top:18px">Curva PRx–CPP delle ultime 4 ore e CPPopt ' + BT.evBtn('prx') + '</h4><div class="cx-charts"><div id="hd-curve"></div></div><p class="small" id="hd-curve-t"></p>';
+      }
+      if (r.hasRx && s.cx) h += '<h4 style="margin-top:18px">Per zona ICP–EtCO2 ' + BT.evBtn('co2rx') + '</h4><div class="reg-w"><table class="reg"><thead><tr><th>Zona</th><th>Minuti</th><th>CO2Rx qui</th><th>Nell\'articolo</th><th>Lettura dell\'articolo</th></tr></thead><tbody>' +
+        s.cx.rois.map(function (q) { return '<tr><td>' + q.r.t + '</td><td class="mono">' + q.n + '</td><td class="mono">' + (q.n >= 30 ? nf(q.med, 2) + ' <span class="small">(' + nf(q.q1, 2) + '–' + nf(q.q3, 2) + ')</span>' : '<span class="small">meno di 30 minuti</span>') + '</td><td class="small">' + q.r.ref + '</td><td class="small">' + q.r.read + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<p class="small">Le letture dell\'articolo descrivono la coorte, non un singolo paziente. Con ICP elevata valori molto alti possono indicare iper-reattività con ridotta capacità compensatoria. Le mediane nelle zone con pochi dati sono poco affidabili.</p>';
+      h += '<div class="f-act"><button class="btn primary" id="hd-save"' + (S.cur() ? '' : ' disabled') + '>Salva la sintesi nel caso (G' + (st.start ? st.start.d : lastDay()) + ' ' + (st.start ? st.start.hm : '') + ')</button><span class="f-msg" id="hd-msg" role="status">' + esc(st.msg) + '</span></div></div>';
+    }
+    host.innerHTML = h; bind(); if (st.res && st.sum) drawAll();
+  }
+  function drawAll() { drawTS(); drawHeats(); drawCurve(); }
+
+  function bind() {
+    var f = $('#hd-file'); if (f) f.onchange = function () { loadFiles(this.files); this.value = ''; };
+    var d = $('#hd-demo'); if (d) d.onclick = function () { st.err = ''; st.files = []; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); };
+    var g = $('#hd-go'); if (g) g.onclick = go;
+    var sv = $('#hd-save'); if (sv) sv.onclick = save;
+    var th = $('#hd-thr'); if (th) th.onchange = function () { st.thr = +this.value; st.sum = summarize(st.res, opts()); st.msg = ''; render(); };
+    var host = $('#hd-card');
+    host.querySelectorAll('.cx-file select').forEach(function (sel) { sel.onchange = function () { var i = +sel.closest('.cx-file').dataset.f; st.files[i].map[sel.dataset.k] = +sel.value; }; });
+    host.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { st.files.splice(+b.dataset.rm, 1); st.res = null; render(); }; });
+  }
+  function loadFiles(list) {
+    var arr = Array.prototype.slice.call(list), i = 0; st.err = '';
+    (function next() {
+      if (i >= arr.length) { render(); return; }
+      var file = arr[i++], rd = new FileReader();
+      rd.onload = function () {
+        var p = parseText(String(rd.result));
+        if (p.err) { st.err = file.name + ': ' + p.err; } else {
+          var g = guess(p.head); if (g.time < 0) g.time = g.date >= 0 ? g.date : 0;
+          var tm = /(\d{1,2}):(\d{2})/.exec(p.rows[0][g.time] || ''); if (tm && !st.start) st.start = { d: lastDay(), hm: pad(+tm[1]) + ':' + tm[2] };   // primo orario di registrazione come ora di inizio proposta
+          st.files.push({ name: file.name, parsed: p, map: g });
+        }
+        next();
+      };
+      rd.onerror = function () { st.err = file.name + ': lettura non riuscita'; next(); };
+      rd.readAsText(file);
+    })();
+  }
+  function go() {
+    var dd = Math.round(Number($('#hd-day').value)), hm = $('#hd-hm').value;
+    if (!(dd >= 1 && dd <= 99) || !/^\d\d:\d\d$/.test(hm)) { st.err = 'Indica giornata di ricovero (1–99) e ora di inizio.'; render(); return; }
+    st.start = { d: dd, hm: hm }; st.err = '';
+    var abs = {}, t0 = Infinity;
+    st.files.forEach(function (f) {
+      var b = buildFile(f.parsed, f.map);
+      if (b.t.length < 3) { st.err = f.name + ': nessuna riga con un orario leggibile (controlla la colonna Ora).'; return; }
+      ['icp', 'abp', 'co2', 'temp'].forEach(function (k) { if (b.sig[k] && !abs[k]) abs[k] = { t: b.t, v: b.sig[k] }; });
+      t0 = Math.min(t0, b.t[0]);
+    });
+    if (st.err) { render(); return; }
+    if (!abs.icp) { st.err = 'Serve almeno una colonna ICP.'; render(); return; }
+    Object.keys(abs).forEach(function (k) { abs[k] = { t: abs[k].t.map(function (x) { return x - t0; }), v: abs[k].v }; });
+    run(abs);
+  }
+  function run(sig) {
+    var res = analyze(sig);
+    if (!res) { st.err = 'Nessun dato utilizzabile.'; st.res = null; render(); return; }
+    if (res.err) { st.err = res.err; st.res = null; render(); return; }
+    st.res = res; st.sum = summarize(res, opts()); st.msg = ''; st.err = ''; render();
+  }
+  function save() {
+    var s = st.sum, c = S.cur(); if (!c || !s) return;
+    var t = S.mk(st.start.d, st.start.hm), saved = [], r, v;
+    function rd(x, d) { var k = Math.pow(10, d); return Math.round(x * k) / k; }
+    if (s.cx) {
+      v = { cox: rd(s.cx.med, 2), coxp: Math.round(s.cx.p25), dur: Math.round(st.res.n) };
+      if (fin(s.icpMean)) v.icp = rd(s.icpMean, 1); if (fin(s.cx.meanCo2)) v.etco2 = rd(s.cx.meanCo2, 1);
+      r = S.validate('co2rx', t, v); if (!r.ok) { st.msg = r.err; render(); return; } S.addEntry('co2rx', t, r.v); saved.push('CO2Rx');
+    }
+    v = { pcti: Math.round(s.pctI), dose: rd(s.dose, 1), thr: s.thr, dur: Math.round(st.res.n) };
+    if (fin(s.icpMean)) v.icp = rd(s.icpMean, 1);
+    if (s.px && fin(s.px.med)) { v.prx = rd(s.px.med, 2); v.prxp = Math.round(s.px.p25); }
+    if (fin(s.cppMean)) v.cpp = Math.round(s.cppMean);
+    if (fin(s.tempMean)) v.temp = Math.round(s.tempMean * 10) / 10;
+    if (fin(s.cppoptLast)) v.cppopt = Math.round(s.cppoptLast);
+    r = S.validate('hd', t, v); if (!r.ok) { st.msg = r.err; render(); return; } S.addEntry('hd', t, r.v); saved.push('ICP' + (s.px ? ', PRx e CPP' : ''));
+    st.msg = 'Sintesi salvata nel caso ' + c.id + ' (' + saved.join(' e ') + '). Compare nei trend.'; render();
+    if (BT.trend) BT.trend.render();
+  }
+
+  /* ---------- disegno ---------- */
+  function xlab(min) { var tot = startMin() + min, day = (st.start ? st.start.d : 1) + Math.floor(tot / 1440), m = tot % 1440; return 'G' + day + ' ' + pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
+  function path(arr, sx, sy, lo, hi) {
+    var d = '', pen = false;
+    for (var i = 0; i < arr.length; i++) { var v = arr[i]; if (!fin(v)) { pen = false; continue; } d += (pen ? 'L' : 'M') + sx(i).toFixed(1) + ' ' + sy(Math.min(hi, Math.max(lo, v))).toFixed(1); pen = true; }
+    return d;
+  }
+  function ticks(lo, hi, step) { var o = []; for (var v = lo; v <= hi + 1e-9; v += step) o.push(v); return o; }
+  function tl(v, d) { return nf(v, d).replace(/,0+$/, '').replace(/(,\d)0$/, '$1'); }
+  /* grafico complessivo: pannelli impilati con lo stesso asse del tempo e un'unica lettura al passaggio del mouse */
+  function drawTS() {
+    var host = $('#hd-ts'); if (!host || !st.res) return;
+    var res = st.res, sum = st.sum, n = res.n, W = Math.max(320, host.clientWidth), L = 46, R = 10, P = [];
+    var top = Math.ceil(quant(finite(res.icp), 0.995) / 10) * 10; top = Math.max(40, Math.min(100, isFinite(top) ? top : 40));
+    P.push({ t: 'ICP · mmHg · tratteggio = soglia della dose', ln: [{ a: res.icp, c: 'var(--s-icp)', w: 1.4 }], lo: 0, hi: top, tk: ticks(0, top, top > 60 ? 20 : 10), h: 110, hl: [{ y: sum.thr, k: 'warn' }] });
+    if (res.hasAbp) P.push({ t: 'MAP e CPP · mmHg · fascia verde = CPP 60–70', ln: [{ a: res.map, c: 'var(--s-map)', w: 1.1 }, { a: res.cpp, c: 'var(--s-cpp)', w: 1.6 }].concat(res.hasPrx ? [{ a: res.cppopt, c: 'var(--s-cpp)', w: 1.8, dash: '5 3' }] : []), lo: 20, hi: 140, tk: ticks(20, 140, 20), h: 120, band: [60, 70], bk: 'bd-ok' });
+    if (res.hasPrx || res.hasRx) P.push({ t: (res.hasPrx ? 'PRx' : '') + (res.hasPrx && res.hasRx ? ' e ' : '') + (res.hasRx ? 'CO2Rx' : '') + ' · fascia = PRx 0,05–0,25', ln: (res.hasPrx ? [{ a: res.prxS, c: 'var(--s-prx)', w: 1.5 }] : []).concat(res.hasRx ? [{ a: res.rx, c: 'var(--warn)', w: 1.5 }] : []), lo: -1, hi: 1, tk: [-1, -0.5, 0, 0.5, 1], h: 140, band: res.hasPrx ? [0.05, 0.25] : [TH, TH2], bk: res.hasPrx ? 'bd-warn' : 'bd-gray', hl: [{ y: 0.25, k: 'crit' }, { y: 0, k: 'ok0' }] });
+    if (res.hasRx) P.push({ t: 'EtCO2 · mmHg · fascia verde 30–40', ln: [{ a: res.co2, c: 'var(--accent)', w: 1.4 }], lo: 20, hi: 50, tk: [20, 30, 40, 50], h: 80, band: [30, 40], bk: 'bd-ok' });
+    if (res.hasTemp && sum.tempH) P.push({ t: 'Temperatura · °C · media oraria · tratteggio = 38,0', steps: sum.tempH, lo: 34, hi: 41, tk: [34, 36, 38, 40], h: 80, band: [36, 38], bk: 'bd-ok', hl: [{ y: 38, k: 'warn' }] });
+    var mxd = 0; sum.blocks.forEach(function (b) { mxd = Math.max(mxd, b.dose); }); var dtop = mxd <= 5 ? 5 : mxd <= 10 ? 10 : Math.ceil(mxd / 10) * 10;
+    P.push({ dose: true, t: 'Dose di ICP per blocco di 6 h (area sopra ' + sum.thr + ' mmHg, mmHg·h) · etichetta = % del tempo sopra soglia · grigio = blocco incompleto', lo: 0, hi: dtop, tk: ticks(0, dtop, dtop > 20 ? 10 : dtop / 5), h: 110 });
+    var y = 6; P.forEach(function (p) { p.y0 = y; y += p.h + 18; });
+    var H = y + 12, sx = function (i) { return L + (W - L - R) * i / Math.max(1, n - 1); };
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ICP, pressione arteriosa, PRx, CO2Rx e dose di ICP nel tempo">';
+    var step = n > 3 * 1440 ? 1440 : n > 1440 ? 720 : n > 12 * 60 ? 180 : n > 5 * 60 ? 120 : 60;
+    for (var m = 0; m <= n; m += step) s += '<line class="g-grid" x1="' + sx(m).toFixed(1) + '" x2="' + sx(m).toFixed(1) + '" y1="6" y2="' + (H - 16) + '"/><text class="g-txt" x="' + sx(m).toFixed(1) + '" y="' + (H - 3) + '" text-anchor="' + (sx(m) > W - 34 ? 'end' : 'middle') + '">' + xlab(m) + '</text>';
+    P.forEach(function (p) {
+      var sy = function (v) { return p.y0 + p.h * (1 - (v - p.lo) / (p.hi - p.lo)); };
+      if (p.band) s += '<rect class="bd ' + p.bk + '" x="' + L + '" y="' + sy(p.band[1]).toFixed(1) + '" width="' + (W - L - R) + '" height="' + (sy(p.band[0]) - sy(p.band[1])).toFixed(1) + '"/>';
+      p.tk.forEach(function (v) { var yy = sy(v).toFixed(1); s += '<line class="g-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="g-txt" x="' + (L - 6) + '" y="' + (+yy + 3.5) + '" text-anchor="end">' + tl(v, p.lo < 0 ? 1 : (p.tk[1] - p.tk[0] < 1 ? 1 : 0)) + '</text>'; });
+      (p.hl || []).forEach(function (l) { s += '<line class="ln ln-' + l.k + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + sy(l.y).toFixed(1) + '" y2="' + sy(l.y).toFixed(1) + '"/>'; });
+      s += '<text class="g-ttl" x="' + (L + 6) + '" y="' + (p.y0 + 12) + '">' + esc(p.t) + '</text>';
+      if (p.dose) {
+        sum.blocks.forEach(function (b) {
+          var x0 = sx(b.i0), x1 = sx(Math.max(b.i0, b.i1 - 1)), w = Math.max(2, x1 - x0 - 1.5), hh = p.h * Math.min(1, b.dose / p.hi), yy = p.y0 + p.h - hh;
+          s += '<rect class="hd-bar' + (b.full ? '' : ' part') + '" x="' + (x0 + 0.5).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(0.5, hh).toFixed(1) + '"><title>' + xlab(b.i0) + ' · dose ' + nf(b.dose, 1) + ' mmHg·h · ' + (b.nv ? nf(b.pct, 0) + '% del tempo sopra soglia' : 'nessun dato') + ' · ' + nf(b.span / 60, 1) + ' h' + (b.full ? '' : ' (incompleto)') + '</title></rect>';
+          if (b.nv && w > 24) s += '<text class="g-txt" x="' + (x0 + 0.5 + w / 2).toFixed(1) + '" y="' + Math.max(p.y0 + 24, yy - 3).toFixed(1) + '" text-anchor="middle">' + nf(b.pct, 0) + '%</text>';
+        });
+      } else if (p.steps) {
+        var pth = '';
+        p.steps.forEach(function (q) { var yy = sy(Math.min(p.hi, Math.max(p.lo, q.v))).toFixed(1); pth += (pth ? 'L' : 'M') + sx(q.x0).toFixed(1) + ' ' + yy + 'L' + sx(q.x1).toFixed(1) + ' ' + yy; s += '<circle cx="' + sx((q.x0 + q.x1) / 2).toFixed(1) + '" cy="' + yy + '" r="3.2" style="fill:#E39A4A"><title>' + xlab(q.x0) + ' · media oraria ' + nf(q.v, 1) + ' °C (' + q.n + ' valori)</title></circle>'; });
+        s += '<path class="sl" style="stroke:#E39A4A;stroke-width:1.4;opacity:.8" d="' + pth + '"/>';
+      } else (p.ln || []).forEach(function (l) { s += '<path class="sl" style="stroke:' + l.c + ';stroke-width:' + l.w + (l.dash ? ';stroke-dasharray:' + l.dash : '') + '" d="' + path(l.a, sx, sy, p.lo, p.hi) + '"/>'; });
+    });
+    s += '<line class="cur-l" id="hd-cur" x1="0" x2="0" y1="6" y2="' + (H - 16) + '" visibility="hidden"/><rect class="hit" id="hd-hit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + (H - 16) + '"/></svg>';
+    host.innerHTML = s;
+    var svg = host.firstChild, hit = $('#hd-hit'), cur = $('#hd-cur');
+    hit.addEventListener('pointermove', function (e) {
+      var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * (W / r.width), i = Math.round((Math.min(W - R, Math.max(L, x)) - L) / (W - L - R) * (n - 1));
+      cur.setAttribute('x1', sx(i)); cur.setAttribute('x2', sx(i)); cur.setAttribute('visibility', 'visible');
+      var o = ['<b>' + xlab(i) + '</b>', 'ICP ' + nf(res.icp[i], 1)];
+      if (res.hasAbp) o.push('MAP ' + nf(res.map[i], 0), 'CPP ' + nf(res.cpp[i], 0)); if (res.hasPrx) o.push('CPPopt ' + nf(res.cppopt[i], 0), 'PRx ' + nf(res.prx[i], 2));
+      if (res.hasRx) o.push('EtCO2 ' + nf(res.co2[i], 1), 'CO2Rx ' + nf(res.rx[i], 2));
+      if (res.hasTemp && sum.tempH) { var tq = sum.tempH.filter(function (q) { return i >= q.x0 && i <= q.x1; })[0]; if (tq) o.push('Temp ' + nf(tq.v, 1)); }
+      $('#hd-ro').innerHTML = o.join(' · ');
+    });
+    hit.addEventListener('pointerleave', function () { cur.setAttribute('visibility', 'hidden'); });
+  }
+  /* colore dei valori: rosso (basso) → giallo → verde (alto); per il PRx la scala è invertita (alto = alterato) */
+  function colorFor(v) {
+    var t = Math.max(0, Math.min(1, (v + 0.3) / 0.8)), r, g, b;
+    if (t < 0.5) { var u = t / 0.5; r = 214; g = Math.round(80 + 120 * u); b = 80; } else { var w = (t - 0.5) / 0.5; r = Math.round(214 - 150 * w); g = Math.round(200 - 10 * w); b = Math.round(80 + 40 * w); }
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+  function colorPrx(v) { return colorFor(0.2 - v); }
+  /* mappa di calore generica: ogni cella è la mediana del valore nei minuti con quelle coordinate (almeno 10 minuti per cella) */
+  function heat(host, c) {
+    var cells = {}, i, minX = Infinity, maxX = -Infinity, maxY = 0;
+    c.pts.forEach(function (p) {
+      var cx = Math.floor(p[0] / c.xw) * c.xw, cy = Math.floor(p[1] / c.yw) * c.yw, key = cx + '_' + cy;
+      (cells[key] = cells[key] || { x: cx, y: cy, v: [] }).v.push(p[2]);
+    });
+    var keys = Object.keys(cells).filter(function (k) { return cells[k].v.length >= 10; });
+    if (!keys.length) { host.innerHTML = '<p class="small">Poche osservazioni: nessuna cella ha almeno 10 minuti di dati.</p>'; return; }
+    keys.forEach(function (k) { minX = Math.min(minX, cells[k].x); maxX = Math.max(maxX, cells[k].x); maxY = Math.max(maxY, cells[k].y); });
+    var xs = Math.min(c.xmin, minX), xe = Math.max(c.xmax, maxX + c.xw), ye = Math.max(c.ymax, maxY + c.yw), W = Math.max(280, host.clientWidth), L = 40, B = 38, T = 8, R = 10, H = 290;
+    var cw = (W - L - R) / ((xe - xs) / c.xw), ch = (H - T - B) / (ye / c.yw);
+    function gx(v) { return L + (v - xs) / c.xw * cw; } function gy(v) { return T + (ye / c.yw - v / c.yw) * ch; }
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(c.aria) + '">';
+    keys.forEach(function (k) {
+      var q = cells[k], m = median(q.v);
+      s += '<rect x="' + gx(q.x).toFixed(1) + '" y="' + (gy(q.y) - ch).toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + ch.toFixed(1) + '" style="fill:' + c.color(m) + '"><title>' + c.xn + ' ' + q.x + '–' + (q.x + c.xw) + ' · ' + c.yn + ' ' + q.y + '–' + (q.y + c.yw) + ' · ' + c.vn + ' mediano ' + nf(m, 2) + ' · ' + q.v.length + ' min</title></rect>';
+    });
+    for (var v = Math.ceil(xs / 10) * 10; v <= xe; v += 10) s += '<text class="g-txt" x="' + gx(v) + '" y="' + (H - 22) + '" text-anchor="middle">' + v + '</text>';
+    for (v = 0; v <= ye; v += 10) s += '<text class="g-txt" x="' + (L - 6) + '" y="' + (gy(v) + 3.5) + '" text-anchor="end">' + v + '</text>';
+    (c.hl || []).forEach(function (y) { s += '<line class="ln ln-warn" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(y) + '" y2="' + gy(y) + '"/>'; });
+    (c.vl || []).forEach(function (x) { s += '<line class="ln ln-ok" x1="' + gx(x) + '" x2="' + gx(x) + '" y1="' + T + '" y2="' + (H - B) + '"/>'; });
+    s += '<text class="g-ttl" x="' + (W - R) + '" y="' + (H - 5) + '" text-anchor="end">' + c.xn + ' · mmHg</text><text class="g-ttl" x="' + L + '" y="' + (T + 10) + '" dx="6">' + c.yn + ' · mmHg</text></svg>' +
+      '<div class="cx-leg"><span>' + c.lo + '</span><i style="background:linear-gradient(90deg,' + c.color(c.glo) + ',' + c.color((c.glo + c.ghi) / 2) + ',' + c.color(c.ghi) + ')"></i><span>' + c.hi + ' ' + c.vn + '</span></div>';
+    host.innerHTML = s;
+  }
+  function drawHeats() {
+    var res = st.res; if (!res) return; var c = $('#hd-heat-c'), p = $('#hd-heat-p'), pts, i;
+    if (c && res.hasRx) {
+      pts = []; for (i = 0; i < res.n; i++) if (fin(res.rx[i]) && fin(res.icpC[i]) && fin(res.co2[i])) pts.push([res.co2[i], res.icpC[i], res.rx[i]]);
+      heat(c, { pts: pts, xw: 2, yw: 2, xmin: 20, xmax: 50, ymax: 30, vl: [30, 40], hl: [20], xn: 'EtCO2', yn: 'ICP', vn: 'CO2Rx', color: colorFor, glo: -0.3, ghi: 0.5, lo: '−0,3', hi: '+0,5', aria: 'Mappa ICP per EtCO2 colorata per CO2Rx mediano' });
+    }
+    if (p && res.hasPrx) {
+      pts = []; for (i = 0; i < res.n; i++) if (fin(res.prx[i]) && fin(res.icp[i]) && fin(res.cpp[i])) pts.push([res.cpp[i], res.icp[i], res.prx[i]]);
+      heat(p, { pts: pts, xw: 5, yw: 2, xmin: 40, xmax: 100, ymax: 30, vl: [60, 70], hl: [20], xn: 'CPP', yn: 'ICP', vn: 'PRx', color: colorPrx, glo: -0.3, ghi: 0.5, lo: '−0,3 (conservato)', hi: '+0,5 (alterato)', aria: 'Mappa ICP per CPP colorata per PRx mediano' });
+    }
+  }
+  /* curva PRx–CPP della finestra più recente: punti = valore medio di PRx per classe di CPP, parabola e CPPopt */
+  function drawCurve() {
+    var host = $('#hd-curve'), cv = st.res && st.res.curve, tx = $('#hd-curve-t'); if (!host || !cv) return;
+    if (!cv.pts.length) { host.innerHTML = ''; if (tx) tx.textContent = 'CPPopt non determinabile: ' + (cv.why || 'dati insufficienti') + '.'; return; }
+    var W = Math.max(280, host.clientWidth), H = 230, L = 46, R = 12, T = 10, B = 34, xs = Math.min(40, cv.pts[0].x - 5), xe = Math.max(100, cv.pts[cv.pts.length - 1].x + 5);
+    var ys = cv.pts.map(function (p) { return p.y; }), lo = Math.min(-0.3, Math.floor((Math.min.apply(null, ys) - 0.1) * 10) / 10), hi = Math.max(0.6, Math.ceil((Math.max.apply(null, ys) + 0.1) * 10) / 10);
+    function gx(v) { return L + (v - xs) / (xe - xs) * (W - L - R); } function gy(v) { return T + (1 - (v - lo) / (hi - lo)) * (H - T - B); }
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Curva PRx per CPP delle ultime 4 ore">';
+    for (var v = Math.ceil(lo * 5) / 5; v <= hi + 1e-9; v += 0.2) s += '<line class="g-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(v) + '" y2="' + gy(v) + '"/><text class="g-txt" x="' + (L - 6) + '" y="' + (gy(v) + 3.5) + '" text-anchor="end">' + tl(v, 1) + '</text>';
+    for (v = Math.ceil(xs / 10) * 10; v <= xe; v += 10) s += '<text class="g-txt" x="' + gx(v) + '" y="' + (H - 16) + '" text-anchor="middle">' + v + '</text>';
+    s += '<line class="ln ln-crit" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(0.25) + '" y2="' + gy(0.25) + '"/><line class="ln ln-ok0" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(0) + '" y2="' + gy(0) + '"/>';
+    if (cv.fit) { var d = ''; for (var x = xs; x <= xe; x += 1) { var z = x - cv.fit.mx, yv = cv.fit.a * z * z + cv.fit.b * z + cv.fit.c; if (yv >= lo && yv <= hi) d += (d ? 'L' : 'M') + gx(x).toFixed(1) + ' ' + gy(yv).toFixed(1); } s += '<path class="sl" style="stroke:var(--s-prx);stroke-width:1.5;opacity:.8" d="' + d + '"/>'; }
+    cv.pts.forEach(function (p) { s += '<circle cx="' + gx(p.x).toFixed(1) + '" cy="' + gy(p.y).toFixed(1) + '" r="' + (3 + Math.min(5, Math.sqrt(p.n) / 3)).toFixed(1) + '" style="fill:var(--s-prx)" opacity=".75"><title>CPP ' + p.x + ' · PRx medio ' + nf(p.y, 2) + ' · ' + p.n + ' min</title></circle>'; });
+    if (cv.ok) s += '<line class="ln ln-ok" x1="' + gx(cv.v) + '" x2="' + gx(cv.v) + '" y1="' + T + '" y2="' + (H - B) + '"/><text class="g-ttl" x="' + (gx(cv.v) + 5) + '" y="' + (T + 12) + '">CPPopt ' + nf(cv.v, 0) + '</text>';
+    s += '<text class="g-ttl" x="' + (W - R) + '" y="' + (H - 3) + '" text-anchor="end">CPP · mmHg</text><text class="g-ttl" x="' + (L + 6) + '" y="' + (T + 12) + '">PRx medio</text></svg>';
+    host.innerHTML = s;
+    if (tx) tx.textContent = cv.ok ? 'CPPopt ' + nf(cv.v, 0) + ' mmHg: minimo della parabola adattata ai valori medi di PRx per classi di CPP da 5 mmHg (punti più grandi = più minuti). Nella letteratura la CPP vicina al CPPopt si associa a esiti migliori, soprattutto evitando di scendere sotto di esso; l\'uso come target terapeutico non è dimostrato da studi di fase III.'
+      : 'CPPopt non determinabile nell\'ultima finestra: ' + cv.why + '.';
+  }
+  window.addEventListener('resize', function () { if (st.res) drawAll(); });
+  if (window.ResizeObserver) { var ro = new ResizeObserver(function () { var c = $('#hd-card'); if (c && st.res && c.offsetParent !== null) drawAll(); }); document.addEventListener('DOMContentLoaded', function () { var c = $('#hd-card'); if (c) ro.observe(c); }); }
+
+  BT.hd = { render: render, parseText: parseText, guess: guess, buildFile: buildFile, analyze: analyze, summarize: summarize, pearson: pearson, movcorr: movcorr, doseBlocks: doseBlocks, cppoptAt: cppoptAt, prxCalc: prxCalc,
+    verdictCx: verdictCx, verdictPx: verdictPx, demo: demo, state: st, TH: TH, TH2: TH2, run: run, ROIS: ROIS };
+  BT.hooks = BT.hooks || {};
+  var prev = BT.hooks.cruscotto;
+  BT.hooks.cruscotto = function () { if (prev) prev(); render(); };
+})();
