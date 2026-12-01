@@ -407,6 +407,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .case-chip.empty{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .case-chip:hover{border-color:var(--accent)}
 .start-card{margin-bottom:20px;padding:22px}
+.imp-guide{margin-bottom:20px;padding:18px 22px}
+.imp-guide ul{margin:8px 0 8px;padding-left:20px}
+.imp-guide li{margin:6px 0;line-height:1.5;max-width:90ch}
+.cx-lim{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:10px;padding:10px 14px;margin:14px 0;background:var(--surface)}
+.cx-lim h4{margin:0 0 6px}
+.cx-lim ul{margin:4px 0 6px;padding-left:18px}
+.cx-lim li{margin:3px 0;line-height:1.45;font-size:13px;max-width:90ch}
 .start-card h2{font-size:26px;margin:4px 0 0}
 .start-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;margin-top:14px}
 .start-row input{width:min(240px,100%);font-family:var(--f-mono)}

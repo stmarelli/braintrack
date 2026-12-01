@@ -69,6 +69,8 @@
     hd: [
       { id: 'prx', t: 'PRx per registrazione', ev: 'prx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.05, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.05, hi: 0.25, kind: 'gray' }, { lo: 0.25, hi: 0.8, kind: 'warn' }], lines: [{ y: 0.25, label: '0,25', kind: 'crit' }], ref: 'sopra 0,25 alterato · 0,05–0,25 zona intermedia (PRx mediano di ogni registrazione, dalla Panoramica)',
         s: [{ n: 'PRx mediano', c: C.d, f: function (e) { return e.v.prx; }, flag: function (v) { return v > 0.25 ? 'crit' : v > 0.05 ? 'warn' : null; } }] },
+      { id: 'lax', t: 'LAx per registrazione (dati al minuto)', ev: 'lax', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, lines: [{ y: 0.25, label: '0,25 PRx', kind: 'warn' }], ref: 'indice a bassa risoluzione: nessuna soglia validata, la riga è quella del PRx solo per confronto; discrimina l\'esito meno del PRx (LAx mediano di ogni registrazione, dalla Panoramica)',
+        s: [{ n: 'LAx mediano', c: C.d, f: function (e) { return e.v.lax; } }] },
       { id: 'icpt', t: 'ICP · % del tempo sopra soglia', ev: 'dose', u: '%', y: [0, 100], tk: [0, 25, 50, 75, 100], ref: 'soglia usata per la dose (di solito 22 mmHg), registrata con ogni sintesi',
         s: [{ n: '% tempo ICP sopra soglia', c: C.a, f: function (e) { return e.v.pcti; } }] },
       { id: 'cppo', t: 'CPP medio e CPPopt', ev: 'prx', u: 'mmHg', y: [40, 110], tk: [40, 60, 70, 80, 100], bands: [{ lo: 60, hi: 70, kind: 'ok' }], ref: 'fascia verde = CPP 60–70 · CPPopt dall\'ultima finestra di 4 ore',
@@ -231,6 +233,7 @@
     h += tile('BIS', 'bis', lastOf('bis', g('bis')), '', null, 'vedi nota', 'bis', 0);
     h += tile('CO2Rx', 'co2rx', lastOf('co2rx', g('cox')), '', function (v) { return v < 0.25 ? 'warn' : null; }, '≥ 0,25', 'co2rx', 2);
     h += tile('PRx', 'prx', lastOf('hd', g('prx')), '', function (v) { return v > 0.25 ? 'crit' : v > 0.05 ? 'warn' : null; }, '≤ 0,05', 'hd', 2);
+    h += tile('LAx', 'lax', lastOf('hd', g('lax')), '', null, 'senza soglie validate', 'hd', 2);
     h += tile('ICP sopra soglia', 'dose', lastOf('hd', g('pcti')), '%', null, '% del tempo', 'hd', 0);
     h += tile('PV index', 'pvi', lastOf('pvi', g('pvi')), 'mL', null, '25,9 ± 3,7', 'pvi', 1);
     h += tile('P2/P1', 'p2p1', lastOf('wave', g('p2p1')), '', function (v) { return v >= 1.2 ? 'crit' : v >= 1 ? 'warn' : null; }, '< 1', 'wave', 2);
@@ -277,6 +280,8 @@
     if (cx && cx.v < 0.25) add('info', 'CO2Rx mediano ' + nf(cx.v, 2) + ', sotto ≈ 0,25 (soglia di reattività alla CO2 conservata; indice esplorativo)', ['gritti2026', 'gritti2025'], 'co2rx');
     var px = lastOf('hd', function (v) { return v.prx; });
     if (px && px.v > 0.25) add('warn', 'PRx mediano ' + nf(px.v, 2) + ', sopra 0,25 (autoregolazione alterata; soglia da coorti di trauma cranico)', ['sorr2012', 'zeiler2018', 'stein2024'], 'prx');
+    var lx = lastOf('hd', function (v) { return v.lax; });
+    if (lx && lx.v > 0.25) add('info', 'LAx mediano ' + nf(lx.v, 2) + ' (indice a bassa risoluzione: per il LAx non ci sono soglie validate, la soglia 0,25 è del PRx, e il LAx discrimina l\'esito meno del PRx)', ['riemann2020', 'depreitere2014'], 'lax');
     var dcp = lastOf('hd', function (v) { return (v.cpp !== undefined && v.cppopt !== undefined) ? v.cpp - v.cppopt : null; });
     if (dcp && dcp.v < -5) add('info', 'CPP medio ' + nf(-dcp.v, 0) + ' mmHg sotto il CPPopt (scendere sotto il CPPopt si associa a esito peggiore nelle coorti; uso come target non dimostrato)', ['bogli2025', 'aries2012', 'svedung2024'], 'prx');
     var on = lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; });
@@ -308,7 +313,7 @@
   }
 
   /* ---------- registro ---------- */
-  var KN = { ghost: 'GHOST-CAP', gcs: 'GCS e pupille', bis: 'BIS', tcd: 'Doppler', co2rx: 'CO2Rx', hd: 'ICP, PRx e CPP', onsd: 'ONSD', pvi: 'PV index', wave: 'Onda ICP (P2/P1)', til: 'TIL giornaliero' };
+  var KN = { ghost: 'GHOST-CAP', gcs: 'GCS e pupille', bis: 'BIS', tcd: 'Doppler', co2rx: 'CO2Rx', hd: 'ICP, PRx o LAx e CPP', onsd: 'ONSD', pvi: 'PV index', wave: 'Onda ICP (P2/P1)', til: 'TIL giornaliero' };
   function summ(e) {
     var v = e.v, o = [];
     if (e.k === 'ghost') { ['glu', 'hb', 'spo2', 'pao2', 'na', 'temp', 'rass', 'cpot', 'map', 'icp', 'paco2', 'etco2'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var cp = cpp(v); if (cp !== null) o.push('CPP ' + nf(cp)); }
@@ -320,7 +325,7 @@
     if (e.k === 'pvi') { o.push('PVI ' + nf(v.pvi, 1) + ' mL'); if (v.dv !== undefined) o.push('ΔV ' + nf(v.dv, 1) + ' mL'); if (v.p0 !== undefined) o.push('P0 ' + nf(v.p0, 0)); if (v.pp !== undefined) o.push('Pp ' + nf(v.pp, 0)); }
     if (e.k === 'wave') { if (v.p2p1 !== undefined) o.push('P2/P1 ' + nf(v.p2p1, 2)); if (v.fus !== undefined) o.push('P1–P2 fusi nel ' + nf(v.fus, 0) + '% dei blocchi'); if (v.ttp !== undefined) o.push('tempo a P1 ' + nf(v.ttp, 2) + ' s'); if (v.amp !== undefined) o.push('ampiezza ' + nf(v.amp, 1) + ' mmHg'); if (v.icp !== undefined) o.push('ICP medio ' + nf(v.icp, 1)); if (v.dur !== undefined) o.push(nf(v.dur, 0) + ' min'); }
     if (e.k === 'til') { o.push('TIL Basic ' + v.tilb); }
-    if (e.k === 'hd') { if (v.prx !== undefined) o.push('PRx ' + nf(v.prx, 2)); if (v.prxp !== undefined) o.push('tempo > 0,25: ' + nf(v.prxp, 0) + '%'); if (v.cpp !== undefined) o.push('CPP medio ' + nf(v.cpp, 0)); if (v.cppopt !== undefined) o.push('CPPopt ' + nf(v.cppopt, 0)); if (v.temp !== undefined) o.push('temperatura media ' + nf(v.temp, 1) + ' °C'); if (v.pcti !== undefined) o.push('ICP > ' + (v.thr !== undefined ? v.thr : '22') + ': ' + nf(v.pcti, 0) + '% del tempo'); if (v.dose !== undefined) o.push('dose ' + nf(v.dose, 1) + ' mmHg·h'); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
+    if (e.k === 'hd') { if (v.prx !== undefined) o.push('PRx ' + nf(v.prx, 2)); if (v.prxp !== undefined) o.push('tempo > 0,25: ' + nf(v.prxp, 0) + '%'); if (v.lax !== undefined) o.push('LAx ' + nf(v.lax, 2) + ' (a bassa risoluzione)'); if (v.laxp !== undefined) o.push('LAx > 0,25: ' + nf(v.laxp, 0) + '% del tempo'); if (v.cpp !== undefined) o.push('CPP medio ' + nf(v.cpp, 0)); if (v.cppopt !== undefined) o.push('CPPopt ' + nf(v.cppopt, 0)); if (v.temp !== undefined) o.push('temperatura media ' + nf(v.temp, 1) + ' °C'); if (v.pcti !== undefined) o.push('ICP > ' + (v.thr !== undefined ? v.thr : '22') + ': ' + nf(v.pcti, 0) + '% del tempo'); if (v.dose !== undefined) o.push('dose ' + nf(v.dose, 1) + ' mmHg·h'); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
     return o.join(' · ');
   }
   var showAll = false;

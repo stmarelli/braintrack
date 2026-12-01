@@ -1,9 +1,14 @@
 /* BrainTrack: monitoraggio ad alta densità (ICP, pressione arteriosa, EtCO2) nel Cruscotto.
    - PRx: correlazione mobile di Pearson tra MAP e ICP su 30 medie consecutive di 10 secondi (finestra di 5 minuti), calcolata ogni minuto.
+   - LAx, al posto del PRx quando ICP o pressione sono a un valore al minuto (per esempio il file delle centraline): correlazione di Pearson tra medie di
+     1 minuto di ICP e MAP su 20 minuti (LPRx di Riemann 2020; LAx di Depreitere 2014), con lo stesso CPPopt. Per il LAx non ci sono soglie validate:
+     le zone del PRx sono mostrate solo per confronto, e i limiti sono scritti nei risultati.
    - CPP = MAP − ICP. CPPopt: CPP al minimo della curva PRx–CPP su una finestra mobile di 4 ore (Aries 2012), con adattamento a parabola.
    - Dose di ICP: area sopra soglia (mmHg·h) e % di tempo sopra soglia, per blocchi di 6 ore allineati all'orologio.
    - CO2Rx: correlazione mobile ICP–EtCO2 su 60 minuti, con la pipeline pubblicata (Gritti 2025, 2026): dati a 5 minuti,
      interpolazione al minuto, media mobile di 10 minuti, EtCO2 fuori da 10–80 mmHg scartato.
+   File delle centraline (Margherita3): CSV in UTF-16 con righe «Timestamp; Parametro; Sottotipo; Valore», un valore al minuto per parametro.
+   L'app sceglie da sola MAP invasiva, EtCO2 e temperatura centrale, scarta i valori non plausibili e allinea l'orario all'ICP del Codman (scelte di progetto).
    Le date dei file servono solo a ordinare i dati e non vengono salvate: resta la giornata di ricovero. */
 (function () {
   var BT = window.BT, S = BT.store;
@@ -14,6 +19,7 @@
   var TH = 0.25, TH2 = 0.28;                          // CO2Rx: ≈0,25 (Gritti 2026), 0,28 (Gritti 2025)
   var WIN = 60, SMOOTH = 10, BIN = 5, MINVALID = 48, MAXGAP = 30;   // CO2Rx: finestra, media mobile, passo originale, coppie valide minime, salto massimo da interpolare
   var PRXW = 30, PRXMIN = 24;                         // PRx: 30 medie da 10 s; minimo di coppie valide (80%)
+  var LAXW = 20, LAXMIN = 16, LAXMAXDT = 90;          // LAx: 20 medie da 1 minuto (Riemann 2020); minimo di coppie valide (80%); passo massimo dei dati, in secondi
   var CPPW = 240, CPPBIN = 5, CPPSTEP = 5;            // CPPopt: finestra di 4 h, classi di CPP da 5 mmHg, ricalcolo ogni 5 minuti (scelte di progetto)
   var THRS = [18, 20, 22];                            // soglie di ICP proposte per la dose (SIBICC e BTF: 22; studi: 18–20)
 
@@ -86,6 +92,51 @@
     out.bad = bad; return out;
   }
 
+  /* ---------- file delle centraline (Margherita3): UTF-16, righe «Timestamp;Parametro;Sottotipo;Valore» ---------- */
+  function decodeBuf(buf) {
+    var u = new Uint8Array(buf), enc = 'utf-8';
+    if (u.length > 1 && u[0] === 0xFF && u[1] === 0xFE) enc = 'utf-16le';
+    else if (u.length > 1 && u[0] === 0xFE && u[1] === 0xFF) enc = 'utf-16be';
+    else if (u.length > 3 && u[0] !== 0 && u[1] === 0 && u[2] !== 0 && u[3] === 0) enc = 'utf-16le';   // UTF-16 senza BOM
+    try { return new TextDecoder(enc).decode(u); } catch (e) { return new TextDecoder('utf-8').decode(u); }   // il BOM viene tolto da TextDecoder
+  }
+  function isM3(text) { return /^\s*"?timestamp"?\s*[;,\t]\s*"?parametro"?\s*[;,\t]\s*"?sottotipo"?\s*[;,\t]\s*"?valore/i.test(String(text).slice(0, 300).replace(/^﻿/, '')); }
+  /* orario dell'orologio locale, nella stessa scala in minuti di buildFile (data e ora del file lette come se fossero UTC) */
+  function localMin(ts) { var d = new Date(ts * 1000); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / 60000; }
+  function parseM3(text) {
+    var lines = String(text).replace(/^﻿/, '').split('\n'), head = lines[0] || '', dl = head.indexOf(';') >= 0 ? ';' : head.indexOf('\t') >= 0 ? '\t' : ',';
+    var by = {}, list = [], bad = 0, rows = 0, i;
+    function uq(x) { return x.replace(/"/g, '').trim(); }
+    for (i = 1; i < lines.length; i++) {
+      var l = lines[i]; if (l.length < 6) continue;
+      var c = l.replace(/\r$/, '').split(dl); if (c.length < 4) { bad++; continue; }
+      var ts = Number(uq(c[0])), v = toNum(uq(c[3]), true);
+      if (!isFinite(ts) || !isFinite(v)) { bad++; continue; }
+      if (ts > 1e11) ts /= 1000;                                    // millisecondi → secondi
+      var par = uq(c[1]), sub = uq(c[2]), key = par + '|' + sub, o = by[key];
+      if (!o) { o = by[key] = { key: key, par: par, sub: sub, t: [], v: [] }; list.push(o); }
+      o.t.push(ts); o.v.push(v); rows++;
+    }
+    list.forEach(function (o) {
+      var sorted = true, j; for (j = 1; j < o.t.length; j++) if (o.t[j] < o.t[j - 1]) { sorted = false; break; }
+      if (!sorted) { var ix = o.t.map(function (_, k) { return k; }).sort(function (a, b) { return o.t[a] - o.t[b]; }), t2 = ix.map(function (k) { return o.t[k]; }), v2 = ix.map(function (k) { return o.v[k]; }); o.t = t2; o.v = v2; }
+      o.n = o.v.length; o.min = Math.min.apply(null, o.v); o.max = Math.max.apply(null, o.v);
+    });
+    list.sort(function (a, b) { return b.n - a.n; });
+    return { m3: true, series: list, rows: rows, bad: bad };
+  }
+  /* sceglie i parametri utili: MAP invasiva, EtCO2, temperatura centrale, ICP del monitor (questo solo per allineare l'orario) */
+  function pickM3(series) {
+    function best(score) { var bi = -1, bs = 0; series.forEach(function (s, i) { var q = score(s); if (q > 0) { q += Math.min(s.n, 1e6) / 1e7; if (q > bs) { bs = q; bi = i; } } }); return bi; }
+    function both(s) { return (s.par + ' ' + s.sub).toLowerCase(); }
+    return {
+      abp: best(function (s) { var p = s.par.toLowerCase(), u = both(s); if (!/^(pa_?media|pam|abp_?m(ean)?|ibp_?m(ean)?|map)$/.test(p)) return 0; return /non[ _-]?invasiv|nibp/.test(u) ? 1 : /invasiv|ibp|arter/.test(u) ? 3 : 2; }),
+      co2: best(function (s) { var p = s.par.toLowerCase(); return /^(etco2|et_?co2|co2_?et)$/.test(p) ? 3 : /etco2|capno/.test(p) ? 2 : 0; }),
+      temp: best(function (s) { var u = both(s); if (!/^temp/.test(s.par.toLowerCase())) return 0; return /vescic|central|esofag|rett|timp|bladder|core/.test(u) ? 3 : /cutane|skin|ascell/.test(u) ? 1 : 2; }),
+      pic: best(function (s) { var p = s.par.toLowerCase(); return /^(pic|icp)$/.test(p) ? 3 : /^(pic|icp)/.test(p) ? 2 : 0; })
+    };
+  }
+
   /* ---------- funzioni di base ---------- */
   function median(a) { if (!a.length) return NaN; var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
   function quant(a, q) { if (!a.length) return NaN; var s = a.slice().sort(function (x, y) { return x - y; }), p = (s.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return s[lo] + (s[hi] - s[lo]) * (p - lo); }
@@ -95,6 +146,42 @@
   function extent(list) { var lo = Infinity, hi = -Infinity; list.forEach(function (a) { for (var i = 0; i < a.length; i++) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; } }); return [lo, hi]; }
   function medDt(t) { var d = []; for (var i = 1; i < t.length; i++) if (t[i] > t[i - 1]) d.push(t[i] - t[i - 1]); return d.length ? median(d) : NaN; }   // passo di campionamento, in minuti
   function clean(s, lo, hi) { return { t: s.t, v: s.v.map(function (x) { return (fin(x) && x >= lo && x <= hi) ? x : NaN; }) }; }
+  /* ---------- filtro dei valori non plausibili (scelte di progetto: non vengono da una linea guida) ----------
+     1) intervallo fisiologicamente possibile; 2) salto improvviso rispetto all'ultimo valore accettato: tolleranza «jump» più «creep» per ogni
+     minuto senza dati oltre il primo (al massimo 10). Un valore isolato viene scartato; un nuovo livello che dura almeno JUMPRUN punti
+     consecutivi e coerenti tra loro viene invece accettato. Senza filtro restano solo limiti larghi (wlo, whi). */
+  var FILT = {
+    abp: { name: 'pressione arteriosa', lo: 30, hi: 200, jump: 40, creep: 5, wlo: 20, whi: 250 },
+    co2: { name: 'EtCO2', lo: 10, hi: 80, jump: 10, creep: 1, wlo: 10, whi: 80 },
+    temp: { name: 'temperatura', lo: 30, hi: 42, jump: 1, creep: 0.2, wlo: 25, whi: 45 }
+  };
+  var JUMPRUN = 5;
+  function filtSig(s, kind, on) {
+    var f = FILT[kind], v = s.v.slice(), q = { n: 0, range: 0, jump: 0 }, i, lo = on ? f.lo : f.wlo, hi = on ? f.hi : f.whi;
+    for (i = 0; i < v.length; i++) if (fin(v[i])) { q.n++; if (v[i] < lo || v[i] > hi) { v[i] = NaN; q.range++; } }
+    if (on) {
+      var ref = NaN, tref = 0, run = [];
+      for (i = 0; i < v.length; i++) {
+        var x = v[i]; if (!fin(x)) continue;
+        if (!fin(ref)) { ref = x; tref = s.t[i]; continue; }
+        var gap = Math.min(10, Math.max(0, s.t[i] - tref - 1));
+        if (Math.abs(x - ref) <= f.jump + f.creep * gap) {
+          for (var k0 = run.length - 1; k0 >= 0 && Math.abs(s.v[run[k0]] - x) <= f.jump; k0--) { v[run[k0]] = s.v[run[k0]]; q.jump--; }   // i valori scartati poco prima e coerenti con questo erano un cambio di livello
+          ref = x; tref = s.t[i]; run = []; continue;
+        }
+        run.push(i); v[i] = NaN; q.jump++;
+        if (run.length >= JUMPRUN) {
+          var a = Infinity, b = -Infinity;
+          run.slice(-JUMPRUN).forEach(function (j) { a = Math.min(a, s.v[j]); b = Math.max(b, s.v[j]); });
+          if (b - a <= f.jump) {                                   // nuovo livello stabile: riaccetto i punti coerenti con l'ultimo
+            for (var k = run.length - 1; k >= 0 && Math.abs(s.v[run[k]] - x) <= f.jump; k--) { v[run[k]] = s.v[run[k]]; q.jump--; }
+            ref = x; tref = s.t[i]; run = [];
+          }
+        }
+      }
+    }
+    return { s: { t: s.t, v: v }, stat: q };
+  }
   /* medie su intervalli di 1/per minuto: per=6 → 10 secondi, per=1 → 1 minuto. b0 è l'indice del primo intervallo */
   function binMean(t, v, per) {
     var sum = {}, cnt = {}, lo = Infinity, hi = -Infinity, i;
@@ -153,6 +240,26 @@
     return o;
   }
 
+  /* scarto (minuti) da aggiungere agli orari di «mon» perché il suo ICP combaci con quello di «ref»: correlazione sulle medie al minuto,
+     da −12 a +12 ore, con almeno 240 minuti sovrapposti. Restituisce {lag, r, n} oppure null */
+  var LAGMAX = 720, LAGMINN = 240, LAGR = 0.5;
+  function estimateLag(ref, mon) {
+    var a = binMean(ref.t, ref.v, 1), b = binMean(mon.t, mon.v, 1), best = { r: -2, lag: 0, n: 0 }, lag, j;
+    for (lag = -LAGMAX; lag <= LAGMAX; lag++) {
+      var n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+      for (j = 0; j < b.v.length; j++) {
+        var y = b.v[j]; if (!fin(y)) continue;
+        var x = a.v[b.b0 + j + lag - a.b0]; if (!fin(x)) continue;
+        n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+      }
+      if (n < LAGMINN) continue;
+      var vx = sxx - sx * sx / n, vy = syy - sy * sy / n; if (vx < 1e-9 || vy < 1e-9) continue;
+      var r = (sxy - sx * sy / n) / Math.sqrt(vx * vy);
+      if (r > best.r) best = { r: r, lag: lag, n: n };
+    }
+    return best.r > -2 ? best : null;
+  }
+
   /* ---------- PRx: 30 medie consecutive di 10 s di MAP e ICP, correlazione di Pearson, una volta al minuto ---------- */
   function prxCalc(icp, abp, t0, n) {
     var a = binMean(icp.t, icp.v, 6), b = binMean(abp.t, abp.v, 6), out = new Array(n);
@@ -182,7 +289,7 @@
     if (pts.length < 4 || pts[pts.length - 1].x - pts[0].x < 15) { r.why = 'variazione di CPP insufficiente nella finestra (servono almeno 4 classi da 5 mmHg e 15 mmHg di escursione)'; return r; }
     var f = fitParabola(pts.map(function (p) { return p.x; }), pts.map(function (p) { return p.y; }), pts.map(function (p) { return p.n; }));
     r.fit = f;
-    if (!f || !(f.a > 1e-5)) { r.why = 'la curva PRx–CPP non ha forma a U'; return r; }
+    if (!f || !(f.a > 1e-5)) { r.why = 'la curva non ha forma a U'; return r; }
     var xv = f.mx - f.b / (2 * f.a);
     if (xv < pts[0].x || xv > pts[pts.length - 1].x) { r.why = 'il minimo cade fuori dall\'intervallo di CPP osservato'; return r; }
     function at(x) { var z = x - f.mx; return f.a * z * z + f.b * z + f.c; }
@@ -209,25 +316,32 @@
 
   /* ---------- analisi completa ---------- */
   /* sig: { icp: {t:[min], v:[]}, abp?: {...}, co2?: {...} }; restituisce le serie al minuto e gli indici */
-  function analyze(sig) {
+  function analyze(sig, opt) {
     if (!sig.icp) return { err: 'Serve una colonna ICP.' };
-    var icp = clean(sig.icp, -10, 120), abp = sig.abp ? clean(sig.abp, 20, 250) : null, co2 = sig.co2 ? clean(sig.co2, 10, 80) : null, tmp = sig.temp ? clean(sig.temp, 25, 45) : null;
+    var on = !(opt && opt.filter === false), fl = {}, icp = clean(sig.icp, -10, 120);
+    function sg(k) { if (!sig[k]) return null; var r = filtSig(sig[k], k, on); fl[k] = r.stat; return r.s; }   // pressione, EtCO2 e temperatura: intervallo e salti improvvisi
+    var abp = sg('abp'), co2 = sg('co2'), tmp = sg('temp');
     var ex = extent([icp.t].concat(abp ? [abp.t] : []).concat(co2 ? [co2.t] : []));   // la temperatura non allunga l'intervallo
     if (!isFinite(ex[0])) return null;
     var t0 = Math.ceil(ex[0]), n = Math.floor(ex[1]) - t0 + 1;
     if (n < 30) return { err: 'Registrazione troppo breve: servono almeno 30 minuti di dati.' };
-    var res = { t0: t0, n: n, hasAbp: !!abp, hasCo2: !!co2, hasPrx: false, hasRx: false, hasTemp: false, notes: [] };
+    var res = { t0: t0, n: n, hasAbp: !!abp, hasCo2: !!co2, hasPrx: false, hasRx: false, hasTemp: false, notes: [], filt: fl, filterOn: on };
     if (tmp) { var tp = { t: [], v: [] }; tmp.t.forEach(function (x, i) { if (fin(tmp.v[i]) && x - t0 >= -30 && x - t0 <= n + 30) { tp.t.push(x - t0); tp.v.push(tmp.v[i]); } }); if (tp.t.length) { res.hasTemp = true; res.tempPts = tp; } }
     res.icp = grid1(icp, t0, n);
     if (abp) {
       res.map = grid1(abp, t0, n);
       res.cpp = res.map.map(function (x, i) { return fin(x) && fin(res.icp[i]) ? x - res.icp[i] : NaN; });
       var sI = medDt(icp.t) * 60, sA = medDt(abp.t) * 60;
-      if (sI <= 15 && sA <= 15) {
-        res.hasPrx = true; res.prx = prxCalc(icp, abp, t0, n); res.prxS = movmean(res.prx, 10);
+      if (sI <= 15 && sA <= 15) {                                  // medie a 10 secondi o più fitte: PRx
+        res.hasPrx = true; res.ix = 'prx'; res.prx = prxCalc(icp, abp, t0, n); res.prxS = movmean(res.prx, 10);
         res.cppopt = cppoptSeries(res.cpp, res.prx, n); res.curve = cppoptAt(res.cpp, res.prx, n - 1);
         if (n < CPPW) res.notes.push('CPPopt non calcolato: servono almeno 4 ore di registrazione.');
-      } else res.notes.push('PRx non calcolato: servono medie a 10 secondi o più fitte (nel file ICP un campione ogni ' + nf(sI, 0) + ' s, nella pressione arteriosa ogni ' + nf(sA, 0) + ' s).');
+      } else if (sI <= LAXMAXDT && sA <= LAXMAXDT) {               // un valore al minuto: LAx al posto del PRx
+        res.hasPrx = true; res.ix = 'lax'; res.prx = movcorr(res.map, res.icp, LAXW, LAXMIN); res.prxS = res.prx;
+        res.cppopt = cppoptSeries(res.cpp, res.prx, n); res.curve = cppoptAt(res.cpp, res.prx, n - 1);
+        res.notes.push('Con ICP o pressione arteriosa a un valore al minuto il PRx non si calcola: al suo posto il LAx, correlazione tra medie di 1 minuto su 20 minuti. Ha limiti precisi, elencati sotto.');
+        if (n < CPPW) res.notes.push('CPPopt non calcolato: servono almeno 4 ore di registrazione.');
+      } else res.notes.push('PRx e LAx non calcolati: servono medie a 10 secondi o più fitte (PRx) oppure un valore al minuto (LAx); nel file ICP un campione ogni ' + nf(sI, 0) + ' s, nella pressione arteriosa ogni ' + nf(sA, 0) + ' s. Restano CPP, dose di ICP' + (co2 ? ', CO2Rx' : '') + (tmp ? ' e temperatura' : '') + '.');
     }
     if (co2) {
       if (n < WIN + 5) res.notes.push('CO2Rx non calcolato: servono almeno ' + (WIN + 5) + ' minuti di dati.');
@@ -236,7 +350,7 @@
         res.icpC = gi; res.co2 = gc; res.hasRx = true; res.rx = movcorr(movmean(gi, SMOOTH), movmean(gc, SMOOTH), WIN, MINVALID);
       }
     }
-    if (!res.hasPrx && !res.hasRx && !res.hasAbp && !co2) res.notes.push('Solo ICP: si calcolano la dose e il tempo sopra soglia. Per PRx servono anche la pressione arteriosa, per CO2Rx l\'EtCO2.');
+    if (!res.hasPrx && !res.hasRx && !res.hasAbp && !co2) res.notes.push('Solo ICP: si calcolano la dose e il tempo sopra soglia. Per PRx o LAx servono anche la pressione arteriosa, per CO2Rx l\'EtCO2.');
     return res;
   }
 
@@ -315,6 +429,23 @@
     return { cls: 'ok', t: 'PRx mediano fino a 0,05: valori associati a esito favorevole nelle coorti di trauma cranico.' };
   }
 
+  /* il LAx non ha soglie validate: le zone del PRx sono solo un riferimento, e il giudizio resta neutro */
+  function verdictLx(med) {
+    if (!fin(med)) return { cls: 'stale', t: 'LAx non valutabile: dati insufficienti.' };
+    var z = med > 0.25 ? 'LAx mediano sopra 0,25' : med > 0.05 ? 'LAx mediano tra 0,05 e 0,25' : 'LAx mediano fino a 0,05';
+    return { cls: med > 0.25 ? 'warn' : 'stale', t: z + ': lettura solo indicativa. Per il LAx non ci sono soglie validate (0,05–0,35 sono soglie del PRx) e discrimina l\'esito meno del PRx (Riemann 2020).' };
+  }
+  function ixn() { return st.res && st.res.ix === 'lax' ? 'LAx' : 'PRx'; }
+  function laxLimits() {
+    return '<div class="cx-lim"><h4>Limiti del LAx ' + BT.evBtn('lax') + '</h4><ul>' +
+      '<li>Per il LAx non esistono soglie validate: le zone 0,05–0,35 sono state ricavate per il PRx e qui servono solo da confronto.</li>' +
+      '<li>Discrimina l\'esito meno del PRx e il CPPopt che ne deriva è meno preciso (CENTER-TBI).</li>' +
+      '<li>La finestra non è standardizzata: da 3 a 120 minuti in Depreitere 2014, 20 minuti in Riemann 2020 (qui 20). L\'app usa una sola finestra, e per il CPPopt una sola finestra di 4 ore, non l\'algoritmo multi-finestra dei due studi.</li>' +
+      '<li>Non è noto se il valore al minuto del monitor sia una media o un campione istantaneo.</li>' +
+      '<li>Studi sul trauma cranico: indice esplorativo, non un obiettivo di terapia validato.</li></ul>' +
+      '<p class="lr">' + ['depreitere2014', 'depreitere2016', 'riemann2020'].map(function (id) { return BT.ui.refA(id); }).join('') + '</p></div>';
+  }
+
   /* serie simulata per la dimostrazione: 12 ore a 10 secondi. CPPopt ≈ 80 mmHg; EtCO2 con ICP reattiva solo nelle prime 4 ore;
      ICP con un'onda lenta che supera 22 mmHg a tratti */
   function demo(seed) {
@@ -335,7 +466,7 @@
   }
 
   /* ---------- scheda nel Cruscotto ---------- */
-  var st = { files: [], res: null, sum: null, start: null, thr: 22, msg: '', err: '' };
+  var st = { files: [], res: null, sum: null, start: null, thr: 22, msg: '', err: '', filter: true };
   function lastDay() { var c = S.cur(); return c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1; }
   function startMin() { var h = st.start ? st.start.hm : '00:00'; return (+h.slice(0, 2)) * 60 + (+h.slice(3)); }
   function opts() { return { thr: st.thr, startMin: startMin() }; }
@@ -343,7 +474,35 @@
   function selOpts(head, sel, withNone) {
     return (withNone ? '<option value="-1">non presente</option>' : '') + head.map(function (h, i) { return '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h || ('colonna ' + (i + 1))) + '</option>'; }).join('');
   }
+  function m3Opts(series, sel) {
+    return '<option value="-1">non usare</option>' + series.map(function (q, i) {
+      return '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(q.par + (q.sub ? ' · ' + q.sub : '') + ' (' + q.n + ' valori, ' + nf(q.min, 0) + '…' + nf(q.max, 0) + ')') + '</option>';
+    }).join('');
+  }
+  function m3Block(f, i) {
+    var Q = f.m.series;
+    function sel(k, label) { return '<label class="f-lab"><span class="f-name">' + label + '</span><select data-k="' + k + '">' + m3Opts(Q, f.sel[k]) + '</select></label>'; }
+    return '<div class="cx-file" data-f="' + i + '"><div class="cx-fh"><b>' + esc(f.name) + '</b><span class="small">centraline · ' + Q.length + ' parametri · ' + f.m.rows + ' valori, circa uno al minuto</span><button class="lnk del" data-rm="' + i + '">Rimuovi</button></div>' +
+      '<p class="small" style="max-width:74ch">L\'app ha scelto da sola i parametri utili tra quelli del file; puoi cambiarli. Pressione arteriosa: la media <b>invasiva</b>. Temperatura: quella <b>centrale</b> (vescicale), non la cutanea.</p>' +
+      '<div class="f-grid">' + sel('abp', 'Pressione arteriosa media (MAP)') + sel('co2', 'EtCO2') + sel('temp', 'Temperatura (media oraria)') + sel('pic', 'ICP del monitor (serve solo ad allineare l\'orario)') +
+      '<label class="f-lab"><span class="f-name">Scarto orario in minuti (vuoto = automatico)</span><input type="number" step="1" data-k="off" placeholder="automatico" value="' + (f.off === null || f.off === undefined ? '' : f.off) + '"></label></div></div>';
+  }
+  function filtMsg(r) {
+    var ks = ['abp', 'co2', 'temp'].filter(function (k) { return r.filt && r.filt[k]; });
+    if (!ks.length) return '';
+    if (!r.filterOn) return '<p class="small">Filtro dei valori non plausibili disattivato: restano solo limiti molto larghi.</p>';
+    return '<p class="small">Valori scartati perché non plausibili: ' + ks.map(function (k) {
+      var q = r.filt[k], d = q.range + q.jump;
+      return FILT[k].name + ' ' + d + ' su ' + q.n + (d ? ' (' + q.range + ' fuori intervallo, ' + q.jump + ' salti improvvisi)' : '');
+    }).join('; ') + '.</p>';
+  }
+  function lagMsg(e) {
+    var a = Math.abs(e.lag), c = 'correlazione dell\'ICP ' + nf(e.r, 2) + ' su ' + e.n + ' minuti';
+    if (a <= 1) return 'Orario delle centraline controllato con l\'ICP del Codman: gli orologi coincidono (' + c + ').';
+    return 'Orario delle centraline allineato all\'ICP del Codman: i due orologi differiscono di ' + a + ' minuti (' + (e.lag > 0 ? 'Codman avanti' : 'Codman indietro') + '; ' + c + '). Se non è corretto, indica lo scarto a mano.';
+  }
   function fileBlock(f, i) {
+    if (f.m3) return m3Block(f, i);
     var m = f.map;
     return '<div class="cx-file" data-f="' + i + '"><div class="cx-fh"><b>' + esc(f.name) + '</b><span class="small">' + f.parsed.rows.length + ' righe · separatore «' + (f.parsed.delim === '\t' ? 'tab' : f.parsed.delim) + '»</span><button class="lnk del" data-rm="' + i + '">Rimuovi</button></div>' +
       '<div class="f-grid">' +
@@ -358,7 +517,7 @@
     function k(c, t, dash) { return '<span><i style="' + (dash ? 'background:none;border-top:2px dashed ' + c : 'background:' + c) + '"></i>' + t + '</span>'; }
     var r = st.res, h = k('var(--s-icp)', 'ICP');
     if (r.hasAbp) h += k('var(--s-map)', 'MAP') + k('var(--s-cpp)', 'CPP') + (r.hasPrx ? k('var(--s-cpp)', 'CPPopt', true) : '');
-    if (r.hasPrx) h += k('var(--s-prx)', 'PRx (media mobile 10 min)');
+    if (r.hasPrx) h += k('var(--s-prx)', r.ix === 'lax' ? 'LAx (correlazione su 20 min)' : 'PRx (media mobile 10 min)');
     if (r.hasRx) h += k('var(--warn)', 'CO2Rx') + k('var(--accent)', 'EtCO2');
     if (r.hasTemp) h += k('#E39A4A', 'Temperatura (media oraria)');
     return '<div class="hd-leg">' + h + '</div>';
@@ -368,40 +527,44 @@
   function render() {
     var host = $('#hd-card'); if (!host) return;
     if (/[?&]cxdemo/.test(location.search) && !st.res && !st.demoDone) { st.demoDone = true; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); return; }   // ?cxdemo: apre già calcolato con dati simulati
-    var h = '<div class="cx-head"><div><p class="eyebrow">Monitoraggio ad alta densità</p><h3>ICP, pressione arteriosa, PRx, CO2Rx e dose di ICP ' + BT.evBtn('prx') + '</h3>' +
-      '<p class="small" style="max-width:74ch">Carica i file dei monitor: l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi), CPPopt (4 ore), dose di ICP per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
+    var h = '<div class="cx-head"><div><p class="eyebrow">Monitoraggio ad alta densità</p><h3>ICP, pressione arteriosa, PRx o LAx, CO2Rx e dose di ICP ' + BT.evBtn('prx') + '</h3>' +
+      '<p class="small" style="max-width:74ch">Carica i file dei monitor (trend ICP del Codman e, se vuoi, il file delle centraline): l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi) oppure, con un valore al minuto, LAx (finestra di 20 minuti), CPPopt (4 ore), dose di ICP per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Dal file delle centraline l\'app sceglie da sola la pressione arteriosa media invasiva, l\'EtCO2 e la temperatura vescicale, scarta i valori impossibili e allinea gli orari all\'ICP del Codman. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
     h += '<div class="f-act"><label class="btn primary file">Carica file ICP / pressione / EtCO2<input type="file" id="hd-file" accept=".csv,.tsv,.txt,text/csv,text/plain" multiple hidden></label><button class="btn" id="hd-demo">Prova con dati simulati</button></div>' +
-      '<p class="small">Si possono caricare più file (per esempio ICP da Cerelink e pressione arteriosa dal monitor). Per il PRx servono medie a 10 secondi o più fitte. Le date presenti nei file servono solo a ordinare i dati: non vengono salvate, resta la giornata di ricovero.</p>';
+      '<p class="small">Si possono caricare più file (per esempio ICP da Cerelink e pressione arteriosa dal monitor). Il PRx richiede medie a 10 secondi o più fitte; il file delle centraline ha un valore al minuto, quindi con quello l\'app usa il LAx al posto del PRx, con soglie non validate e un potere discriminante inferiore: i limiti compaiono nei risultati. Le date presenti nei file servono solo a ordinare i dati: non vengono salvate, resta la giornata di ricovero.</p>';
     if (st.err) h += '<p class="f-msg bad">' + esc(st.err) + '</p>';
     if (st.files.length) {
       h += st.files.map(fileBlock).join('');
+      h += '<label class="f-lab chk" style="margin-top:12px"><input type="checkbox" id="hd-filt"' + (st.filter !== false ? ' checked' : '') + '> Scarta i valori non plausibili (consigliato)</label>' +
+        '<p class="small" style="max-width:74ch">Pressione arteriosa fuori da 30–200 mmHg, EtCO2 fuori da 10–80 mmHg (come nella pipeline del CO2Rx), temperatura fuori da 30–42 °C, e valori isolati che saltano di colpo (più di 40 mmHg, 10 mmHg o 1 °C da un minuto al successivo) e poi tornano indietro. Sono soglie scelte per questo progetto, non da una linea guida: dopo il calcolo trovi quanti valori sono stati scartati.</p>';
       h += '<div class="f-top" style="margin-top:12px"><label class="f-lab">Giornata di ricovero dell\'inizio registrazione<input type="number" id="hd-day" min="1" max="99" value="' + (st.start ? st.start.d : lastDay()) + '"></label><label class="f-lab">Ora di inizio<input type="time" id="hd-hm" value="' + (st.start ? st.start.hm : '08:00') + '"></label></div>' +
         '<div class="f-act"><button class="btn primary" id="hd-go">Calcola</button></div>';
     }
     if (st.res && st.sum) {
-      var s = st.sum, r = st.res, vp = r.hasPrx && s.px ? verdictPx(s.px.med) : null, vc = r.hasRx && s.cx ? verdictCx(s.cx.med) : null;
+      var s = st.sum, r = st.res, vp = r.hasPrx && s.px ? (r.ix === 'lax' ? verdictLx(s.px.med) : verdictPx(s.px.med)) : null, vc = r.hasRx && s.cx ? verdictCx(s.cx.med) : null;
       h += '<div class="cx-res"><div class="cx-kpis">';
-      if (r.hasPrx && s.px) h += '<div class="kpi"><span class="eyebrow">PRx mediano</span><span class="kv" style="color:var(--s-prx)">' + nf(s.px.med, 2) + '</span><span class="pill ' + vp.cls + '">' + (s.px.med > 0.25 ? 'alterato' : s.px.med > 0.05 ? 'intermedio' : 'conservato') + '</span><span class="small">IQR ' + nf(s.px.q1, 2) + '–' + nf(s.px.q3, 2) + ' · tempo > 0,25: ' + nf(s.px.p25, 0) + '%</span></div>';
+      if (r.hasPrx && s.px) h += '<div class="kpi"><span class="eyebrow">' + ixn() + ' mediano</span><span class="kv" style="color:var(--s-prx)">' + nf(s.px.med, 2) + '</span><span class="pill ' + vp.cls + '">' + (r.ix === 'lax' ? 'indicativo' : s.px.med > 0.25 ? 'alterato' : s.px.med > 0.05 ? 'intermedio' : 'conservato') + '</span><span class="small">IQR ' + nf(s.px.q1, 2) + '–' + nf(s.px.q3, 2) + ' · tempo > 0,25: ' + nf(s.px.p25, 0) + '%</span></div>';
       if (r.hasAbp) h += '<div class="kpi"><span class="eyebrow">CPP medio</span><span class="kv" style="color:var(--s-cpp)">' + nf(s.cppMean, 0) + '<small>mmHg</small></span>' + (r.hasPrx ? '<span class="small">CPPopt ' + (fin(s.cppoptLast) ? nf(s.cppoptLast, 0) + ' (ultimo valido) · disponibile ' + nf(s.cppoptPct, 0) + '% del tempo' : 'non determinabile') + '</span>' : '') + '</div>';
       if (r.hasRx && s.cx) h += '<div class="kpi"><span class="eyebrow">CO2Rx mediano</span><span class="kv" style="color:var(--warn)">' + nf(s.cx.med, 2) + '</span><span class="pill ' + vc.cls + '">' + (s.cx.med >= TH2 ? 'conservato' : s.cx.med >= TH ? 'vicino alla soglia' : s.cx.med > 0 ? 'ridotto' : 'alterato') + '</span><span class="small">IQR ' + nf(s.cx.q1, 2) + '–' + nf(s.cx.q3, 2) + ' · tempo ≥ 0,25: ' + nf(s.cx.p25, 0) + '%</span></div>';
       h += '<div class="kpi"><span class="eyebrow">ICP sopra ' + s.thr + '</span><span class="kv">' + nf(s.pctI, 0) + '<small>% del tempo</small></span><span class="small">dose ' + nf(s.dose, 1) + ' mmHg·h · ICP medio ' + nf(s.icpMean, 1) + '</span></div>' +
         (r.hasTemp && s.tempH ? '<div class="kpi"><span class="eyebrow">Temperatura</span><span class="kv" style="color:#E39A4A">' + nf(s.tempMean, 1) + '<small>°C medi</small></span><span class="pill ' + (s.nT38 ? 'warn' : 'ok') + '">' + (s.nT38 ? s.nT38 + ' ore sopra 38,0' : 'sempre ≤ 38,0') + '</span><span class="small">massima ' + nf(s.tempMax, 1) + ' · ' + s.tempH.length + ' medie orarie</span></div>' : '') +
-        '<div class="kpi"><span class="eyebrow">Analizzato</span><span class="kv">' + nf(r.n / 60, 1) + '<small>h</small></span>' + (s.px ? '<span class="small">PRx valido ' + nf(s.px.pctValid, 0) + '%</span>' : '') + (s.cx ? '<span class="small">CO2Rx valido ' + nf(s.cx.pctValid, 0) + '%</span>' : '') + '</div></div>';
+        '<div class="kpi"><span class="eyebrow">Analizzato</span><span class="kv">' + nf(r.n / 60, 1) + '<small>h</small></span>' + (s.px ? '<span class="small">' + ixn() + ' valido ' + nf(s.px.pctValid, 0) + '%</span>' : '') + (s.cx ? '<span class="small">CO2Rx valido ' + nf(s.cx.pctValid, 0) + '%</span>' : '') + '</div></div>';
       if (vp) h += '<p class="cx-verdict ' + vp.cls + '">' + esc(vp.t) + ' <span class="small">Soglie da studi osservazionali sul trauma cranico, non validate come obiettivo di terapia.</span></p>';
       if (vc) h += '<p class="cx-verdict ' + vc.cls + '">' + esc(vc.t) + ' <span class="small">Soglie: 0,28 (Gritti 2025), ≈ 0,25 (Gritti 2026). Mediana del CO2Rx medio per paziente nell\'articolo: 0,27 con esito non fatale, 0,17 fatale.</span></p>';
       r.notes.forEach(function (n) { h += '<p class="small">' + esc(n) + '</p>'; });
+      h += filtMsg(r);
+      if (r.ix === 'lax') h += laxLimits();
       h += '<div class="f-act" style="margin:6px 0 2px"><label class="f-lab" style="flex-direction:row;gap:8px;align-items:center">Soglia di ICP per la dose <select id="hd-thr">' + THRS.map(function (x) { return '<option' + (x === st.thr ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select> mmHg ' + BT.evBtn('dose') + '</label></div>' +
         '<div class="cx-charts"><div id="hd-ts"></div><p class="tp-t" id="hd-ro" style="min-height:20px"></p>' + legend() + '</div>' +
-        '<p class="small">PRx: sopra 0,25 l\'autoregolazione è alterata, quindi peggio verso l\'alto. CO2Rx: sopra 0,25–0,28 la reattività alla CO2 è conservata, quindi meglio verso l\'alto. La fascia tra 0,05 e 0,25 è la zona intermedia del PRx. Se in una finestra due segnali hanno solo andamenti lenti e quasi lineari, la correlazione può risultare alta per coincidenza: guarda sempre il grafico.</p>';
+        '<p class="small">' + (r.ix === 'lax' ? 'LAx: valori più alti indicano un ICP che segue di più la pressione, ma per il LAx non ci sono soglie validate (la fascia e la riga a 0,25 sono quelle del PRx, solo per confronto)' : 'PRx: sopra 0,25 l\'autoregolazione è alterata, quindi peggio verso l\'alto') + '. CO2Rx: sopra 0,25–0,28 la reattività alla CO2 è conservata, quindi meglio verso l\'alto. La fascia tra 0,05 e 0,25 è la zona intermedia del PRx. Se in una finestra due segnali hanno solo andamenti lenti e quasi lineari, la correlazione può risultare alta per coincidenza: guarda sempre il grafico.</p>';
       h += '<div class="hd-heats">';
       if (r.hasRx && s.cx) h += heatBlock('hd-heat-c', 'Mappa ICP × EtCO2 · CO2Rx', 'co2rx', 'Ogni cella è la mediana del CO2Rx nei minuti con quei valori di ICP ed EtCO2 (celle da almeno 10 minuti). Linee tratteggiate: ICP 20 mmHg ed EtCO2 30 e 40 mmHg, come nelle zone dell\'articolo.');
-      if (r.hasPrx && s.px) h += heatBlock('hd-heat-p', 'Mappa CPP × ICP · PRx', 'prx', 'Ogni cella è la mediana del PRx nei minuti con quei valori di CPP e di ICP (celle da almeno 10 minuti): più rosso = più alterato. Linee: ICP 20 mmHg e CPP 60 e 70 mmHg. Scelta di progetto, modellata sulla mappa del CO2Rx: la letteratura usa mappe di durata e intensità.');
+      if (r.hasPrx && s.px) h += heatBlock('hd-heat-p', 'Mappa CPP × ICP · ' + ixn(), 'prx', 'Ogni cella è la mediana del ' + ixn() + ' nei minuti con quei valori di CPP e di ICP (celle da almeno 10 minuti): più rosso = più alterato. Linee: ICP 20 mmHg e CPP 60 e 70 mmHg. Scelta di progetto, modellata sulla mappa del CO2Rx: la letteratura usa mappe di durata e intensità.');
       h += '</div>';
       if (r.hasPrx && s.px) {
-        h += '<h4 style="margin-top:18px">Soglie di PRx e CPPopt in questa registrazione ' + BT.evBtn('prx') + '</h4><div class="reg-w"><table class="reg"><thead><tr><th>Zona</th><th>Cosa indica nelle coorti</th><th>Fonti</th><th>Minuti</th><th>% del tempo</th></tr></thead><tbody>' +
+        h += '<h4 style="margin-top:18px">' + (r.ix === 'lax' ? 'Zone del PRx applicate al LAx (non validate per il LAx) e CPPopt' : 'Soglie di PRx e CPPopt in questa registrazione') + ' ' + BT.evBtn('prx') + (r.ix === 'lax' ? BT.evBtn('lax') : '') + '</h4><div class="reg-w"><table class="reg"><thead><tr><th>Zona</th><th>Cosa indica nelle coorti</th><th>Fonti</th><th>Minuti</th><th>% del tempo</th></tr></thead><tbody>' +
           s.px.rows.map(function (q) { return '<tr><td>' + q.r.t + '</td><td class="small">' + q.r.ref + '</td><td class="lr">' + q.r.src.map(function (id) { return BT.ui.refA(id); }).join('') + '</td><td class="mono">' + q.n + '</td><td class="mono">' + (q.den ? nf(q.pct, 0) + '%' : '<span class="small">non calcolabile</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
-          '<p class="small">Le percentuali sono sui minuti in cui servono entrambi i valori. Tutte le soglie vengono da studi osservazionali sul trauma cranico: nessuna è validata per guidare la terapia, e con altre patologie l\'evidenza è limitata. L\'ultima riga richiede un CPPopt calcolabile.</p>' +
-          '<h4 style="margin-top:18px">Curva PRx–CPP delle ultime 4 ore e CPPopt ' + BT.evBtn('prx') + '</h4><div class="cx-charts"><div id="hd-curve"></div></div><p class="small" id="hd-curve-t"></p>';
+          '<p class="small">Le percentuali sono sui minuti in cui servono entrambi i valori. Tutte le soglie vengono da studi osservazionali sul trauma cranico: nessuna è validata per guidare la terapia, e con altre patologie l\'evidenza è limitata. L\'ultima riga richiede un CPPopt calcolabile.' + (r.ix === 'lax' ? ' Sono soglie del PRx: per il LAx non sono state validate.' : '') + '</p>' +
+          '<h4 style="margin-top:18px">Curva ' + ixn() + '–CPP delle ultime 4 ore e CPPopt ' + BT.evBtn('prx') + '</h4><div class="cx-charts"><div id="hd-curve"></div></div><p class="small" id="hd-curve-t"></p>';
       }
       if (r.hasRx && s.cx) h += '<h4 style="margin-top:18px">Per zona ICP–EtCO2 ' + BT.evBtn('co2rx') + '</h4><div class="reg-w"><table class="reg"><thead><tr><th>Zona</th><th>Minuti</th><th>CO2Rx qui</th><th>Nell\'articolo</th><th>Lettura dell\'articolo</th></tr></thead><tbody>' +
         s.cx.rois.map(function (q) { return '<tr><td>' + q.r.t + '</td><td class="mono">' + q.n + '</td><td class="mono">' + (q.n >= 30 ? nf(q.med, 2) + ' <span class="small">(' + nf(q.q1, 2) + '–' + nf(q.q3, 2) + ')</span>' : '<span class="small">meno di 30 minuti</span>') + '</td><td class="small">' + q.r.ref + '</td><td class="small">' + q.r.read + '</td></tr>'; }).join('') + '</tbody></table></div>' +
@@ -419,47 +582,74 @@
     var sv = $('#hd-save'); if (sv) sv.onclick = save;
     var th = $('#hd-thr'); if (th) th.onchange = function () { st.thr = +this.value; st.sum = summarize(st.res, opts()); st.msg = ''; render(); };
     var host = $('#hd-card');
-    host.querySelectorAll('.cx-file select').forEach(function (sel) { sel.onchange = function () { var i = +sel.closest('.cx-file').dataset.f; st.files[i].map[sel.dataset.k] = +sel.value; }; });
+    host.querySelectorAll('.cx-file select').forEach(function (sel) { sel.onchange = function () { var f = st.files[+sel.closest('.cx-file').dataset.f]; (f.m3 ? f.sel : f.map)[sel.dataset.k] = +sel.value; }; });
+    host.querySelectorAll('.cx-file input[data-k="off"]').forEach(function (inp) { inp.onchange = function () { var f = st.files[+inp.closest('.cx-file').dataset.f], x = inp.value.trim() === '' ? null : Math.round(Number(inp.value)); f.off = (x !== null && isFinite(x)) ? x : null; }; });
+    var ft = $('#hd-filt'); if (ft) ft.onchange = function () { st.filter = this.checked; };
     host.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { st.files.splice(+b.dataset.rm, 1); st.res = null; render(); }; });
   }
+  function readBuf(file) { return new Promise(function (ok, ko) { var rd = new FileReader(); rd.onload = function () { ok(rd.result); }; rd.onerror = function () { ko(new Error('lettura non riuscita')); }; rd.readAsArrayBuffer(file); }); }
+  function todOf(min) { var t = ((min % 1440) + 1440) % 1440; return pad(Math.floor(t / 60)) + ':' + pad(Math.floor(t % 60)); }
+  function addM3(name, m) {
+    var sel = pickM3(m.series), first = Infinity;
+    ['abp', 'co2', 'temp', 'pic'].forEach(function (k) { if (sel[k] >= 0) first = Math.min(first, m.series[sel[k]].t[0]); });
+    if (isFinite(first) && !st.start) st.start = { d: lastDay(), hm: todOf(localMin(first)), weak: true };   // ora proposta, poi sostituita da quella del file con l'ICP
+    st.files.push({ name: name, m3: true, m: m, sel: sel, off: null });
+  }
+  function addCsv(name, p) {
+    var g = guess(p.head); if (g.time < 0) g.time = g.date >= 0 ? g.date : 0;
+    var tm = /(\d{1,2}):(\d{2})/.exec(p.rows[0][g.time] || '');
+    if (tm && (!st.start || (st.start.weak && g.icp >= 0))) st.start = { d: lastDay(), hm: pad(+tm[1]) + ':' + tm[2], weak: g.icp < 0 };   // primo orario del file con l'ICP come ora di inizio proposta
+    st.files.push({ name: name, parsed: p, map: g });
+  }
+  /* legge i file uno alla volta: i file delle centraline (UTF-16) sono riconosciuti dall'intestazione, gli altri come tabelle con colonne */
   function loadFiles(list) {
-    var arr = Array.prototype.slice.call(list), i = 0; st.err = '';
-    (function next() {
-      if (i >= arr.length) { render(); return; }
-      var file = arr[i++], rd = new FileReader();
-      rd.onload = function () {
-        var p = parseText(String(rd.result));
-        if (p.err) { st.err = file.name + ': ' + p.err; } else {
-          var g = guess(p.head); if (g.time < 0) g.time = g.date >= 0 ? g.date : 0;
-          var tm = /(\d{1,2}):(\d{2})/.exec(p.rows[0][g.time] || ''); if (tm && !st.start) st.start = { d: lastDay(), hm: pad(+tm[1]) + ':' + tm[2] };   // primo orario di registrazione come ora di inizio proposta
-          st.files.push({ name: file.name, parsed: p, map: g });
-        }
-        next();
-      };
-      rd.onerror = function () { st.err = file.name + ': lettura non riuscita'; next(); };
-      rd.readAsText(file);
-    })();
+    var arr = Array.prototype.slice.call(list); st.err = '';
+    return arr.reduce(function (p, file) {
+      return p.then(function () { return readBuf(file); }).then(function (buf) {
+        var text = decodeBuf(buf);
+        if (isM3(text)) { var m = parseM3(text); if (m.series.length) addM3(file.name, m); else st.err = file.name + ': nessun valore numerico leggibile.'; return; }
+        var pr = parseText(text);
+        if (pr.err) st.err = file.name + ': ' + pr.err; else addCsv(file.name, pr);
+      }).catch(function () { st.err = file.name + ': lettura non riuscita'; });
+    }, Promise.resolve()).then(render);
   }
   function go() {
     var dd = Math.round(Number($('#hd-day').value)), hm = $('#hd-hm').value;
     if (!(dd >= 1 && dd <= 99) || !/^\d\d:\d\d$/.test(hm)) { st.err = 'Indica giornata di ricovero (1–99) e ora di inizio.'; render(); return; }
-    st.start = { d: dd, hm: hm }; st.err = '';
-    var abs = {}, t0 = Infinity;
+    st.start = { d: dd, hm: hm }; st.err = ''; var ft = $('#hd-filt'); if (ft) st.filter = ft.checked;
+    var abs = {}, notes = [], m3s = [];
     st.files.forEach(function (f) {
+      if (f.m3) { m3s.push(f); return; }
       var b = buildFile(f.parsed, f.map);
       if (b.t.length < 3) { st.err = f.name + ': nessuna riga con un orario leggibile (controlla la colonna Ora).'; return; }
       ['icp', 'abp', 'co2', 'temp'].forEach(function (k) { if (b.sig[k] && !abs[k]) abs[k] = { t: b.t, v: b.sig[k] }; });
-      t0 = Math.min(t0, b.t[0]);
     });
     if (st.err) { render(); return; }
-    if (!abs.icp) { st.err = 'Serve almeno una colonna ICP.'; render(); return; }
-    Object.keys(abs).forEach(function (k) { abs[k] = { t: abs[k].t.map(function (x) { return x - t0; }), v: abs[k].v }; });
-    run(abs);
+    if (!abs.icp) { st.err = 'Serve almeno una colonna ICP (per esempio il file dei trend del Codman).'; render(); return; }
+    m3s.forEach(function (f) {                                   // file delle centraline: parametri scelti, orario locale, scarto rispetto all'ICP del Codman
+      var pic = f.sel.pic >= 0 ? f.m.series[f.sel.pic] : null, off = 0;
+      function loc(q) { return { t: q.t.map(localMin), v: q.v }; }
+      if (f.off !== null && f.off !== undefined && isFinite(f.off)) { off = f.off; notes.push('Orario delle centraline spostato di ' + (off >= 0 ? '+' : '−') + Math.abs(off) + ' minuti, come hai indicato.'); }
+      else if (pic) {
+        var e = estimateLag(abs.icp, loc(pic));
+        if (e && e.r >= LAGR) { off = e.lag; notes.push(lagMsg(e)); }
+        else notes.push('Orario delle centraline non allineato: l\'ICP del monitor non assomiglia abbastanza a quello del Codman' + (e ? ' (correlazione massima ' + nf(e.r, 2) + ')' : '') + '. Se sai di quanti minuti differiscono gli orologi, indicalo nel campo «Scarto orario».');
+      } else notes.push('Orario delle centraline non allineato: manca l\'ICP del monitor da confrontare con il Codman. Se gli orologi differiscono, indica lo scarto.');
+      ['abp', 'co2', 'temp'].forEach(function (k) { if (f.sel[k] >= 0 && !abs[k]) { var q = loc(f.m.series[f.sel[k]]); abs[k] = { t: q.t.map(function (x) { return x + off; }), v: q.v }; } });
+    });
+    var t0 = abs.icp.t[0];                                      // origine: primo istante dell'ICP, a cui si riferisce l'ora di inizio
+    Object.keys(abs).forEach(function (k) {
+      var a = abs[k], t = [], v = [];
+      for (var i = 0; i < a.t.length; i++) if (a.t[i] >= t0) { t.push(a.t[i] - t0); v.push(a.v[i]); }
+      if (t.length) abs[k] = { t: t, v: v }; else { delete abs[k]; notes.push('Nessun valore di ' + FILT[k].name + ' nel periodo dell\'ICP: non usato.'); }
+    });
+    run(abs, notes);
   }
-  function run(sig) {
-    var res = analyze(sig);
+  function run(sig, notes) {
+    var res = analyze(sig, { filter: st.filter !== false });
     if (!res) { st.err = 'Nessun dato utilizzabile.'; st.res = null; render(); return; }
     if (res.err) { st.err = res.err; st.res = null; render(); return; }
+    if (notes && notes.length) res.notes = notes.concat(res.notes);
     st.res = res; st.sum = summarize(res, opts()); st.msg = ''; st.err = ''; render();
   }
   function save() {
@@ -473,11 +663,11 @@
     }
     v = { pcti: Math.round(s.pctI), dose: rd(s.dose, 1), thr: s.thr, dur: Math.round(st.res.n) };
     if (fin(s.icpMean)) v.icp = rd(s.icpMean, 1);
-    if (s.px && fin(s.px.med)) { v.prx = rd(s.px.med, 2); v.prxp = Math.round(s.px.p25); }
+    if (s.px && fin(s.px.med)) { var lx = st.res.ix === 'lax'; v[lx ? 'lax' : 'prx'] = rd(s.px.med, 2); v[lx ? 'laxp' : 'prxp'] = Math.round(s.px.p25); }
     if (fin(s.cppMean)) v.cpp = Math.round(s.cppMean);
     if (fin(s.tempMean)) v.temp = Math.round(s.tempMean * 10) / 10;
     if (fin(s.cppoptLast)) v.cppopt = Math.round(s.cppoptLast);
-    r = S.validate('hd', t, v); if (!r.ok) { st.msg = r.err; render(); return; } S.addEntry('hd', t, r.v); saved.push('ICP' + (s.px ? ', PRx e CPP' : ''));
+    r = S.validate('hd', t, v); if (!r.ok) { st.msg = r.err; render(); return; } S.addEntry('hd', t, r.v); saved.push('ICP' + (s.px ? ', ' + ixn() + ' e CPP' : ''));
     st.msg = 'Sintesi salvata nel caso ' + c.id + ' (' + saved.join(' e ') + '). Compare nei trend.'; render();
     if (BT.trend) BT.trend.render();
   }
@@ -498,7 +688,7 @@
     var top = Math.ceil(quant(finite(res.icp), 0.995) / 10) * 10; top = Math.max(40, Math.min(100, isFinite(top) ? top : 40));
     P.push({ t: 'ICP · mmHg · tratteggio = soglia della dose', ln: [{ a: res.icp, c: 'var(--s-icp)', w: 1.4 }], lo: 0, hi: top, tk: ticks(0, top, top > 60 ? 20 : 10), h: 110, hl: [{ y: sum.thr, k: 'warn' }] });
     if (res.hasAbp) P.push({ t: 'MAP e CPP · mmHg · fascia verde = CPP 60–70', ln: [{ a: res.map, c: 'var(--s-map)', w: 1.1 }, { a: res.cpp, c: 'var(--s-cpp)', w: 1.6 }].concat(res.hasPrx ? [{ a: res.cppopt, c: 'var(--s-cpp)', w: 1.8, dash: '5 3' }] : []), lo: 20, hi: 140, tk: ticks(20, 140, 20), h: 120, band: [60, 70], bk: 'bd-ok' });
-    if (res.hasPrx || res.hasRx) P.push({ t: (res.hasPrx ? 'PRx' : '') + (res.hasPrx && res.hasRx ? ' e ' : '') + (res.hasRx ? 'CO2Rx' : '') + ' · fascia = PRx 0,05–0,25', ln: (res.hasPrx ? [{ a: res.prxS, c: 'var(--s-prx)', w: 1.5 }] : []).concat(res.hasRx ? [{ a: res.rx, c: 'var(--warn)', w: 1.5 }] : []), lo: -1, hi: 1, tk: [-1, -0.5, 0, 0.5, 1], h: 140, band: res.hasPrx ? [0.05, 0.25] : [TH, TH2], bk: res.hasPrx ? 'bd-warn' : 'bd-gray', hl: [{ y: 0.25, k: 'crit' }, { y: 0, k: 'ok0' }] });
+    if (res.hasPrx || res.hasRx) P.push({ t: (res.hasPrx ? ixn() : '') + (res.hasPrx && res.hasRx ? ' e ' : '') + (res.hasRx ? 'CO2Rx' : '') + (res.ix === 'lax' ? ' · tratteggio = soglia 0,25 del PRx, solo per confronto' : ' · fascia = PRx 0,05–0,25'), ln: (res.hasPrx ? [{ a: res.prxS, c: 'var(--s-prx)', w: 1.5 }] : []).concat(res.hasRx ? [{ a: res.rx, c: 'var(--warn)', w: 1.5 }] : []), lo: -1, hi: 1, tk: [-1, -0.5, 0, 0.5, 1], h: 140, band: res.hasPrx ? (res.ix === 'lax' ? null : [0.05, 0.25]) : [TH, TH2], bk: res.hasPrx ? 'bd-warn' : 'bd-gray', hl: [{ y: 0.25, k: 'crit' }, { y: 0, k: 'ok0' }] });
     if (res.hasRx) P.push({ t: 'EtCO2 · mmHg · fascia verde 30–40', ln: [{ a: res.co2, c: 'var(--accent)', w: 1.4 }], lo: 20, hi: 50, tk: [20, 30, 40, 50], h: 80, band: [30, 40], bk: 'bd-ok' });
     if (res.hasTemp && sum.tempH) P.push({ t: 'Temperatura · °C · media oraria · tratteggio = 38,0', steps: sum.tempH, lo: 34, hi: 41, tk: [34, 36, 38, 40], h: 80, band: [36, 38], bk: 'bd-ok', hl: [{ y: 38, k: 'warn' }] });
     var mxd = 0; sum.blocks.forEach(function (b) { mxd = Math.max(mxd, b.dose); }); var dtop = mxd <= 5 ? 5 : mxd <= 10 ? 10 : Math.ceil(mxd / 10) * 10;
@@ -533,7 +723,7 @@
       var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * (W / r.width), i = Math.round((Math.min(W - R, Math.max(L, x)) - L) / (W - L - R) * (n - 1));
       cur.setAttribute('x1', sx(i)); cur.setAttribute('x2', sx(i)); cur.setAttribute('visibility', 'visible');
       var o = ['<b>' + xlab(i) + '</b>', 'ICP ' + nf(res.icp[i], 1)];
-      if (res.hasAbp) o.push('MAP ' + nf(res.map[i], 0), 'CPP ' + nf(res.cpp[i], 0)); if (res.hasPrx) o.push('CPPopt ' + nf(res.cppopt[i], 0), 'PRx ' + nf(res.prx[i], 2));
+      if (res.hasAbp) o.push('MAP ' + nf(res.map[i], 0), 'CPP ' + nf(res.cpp[i], 0)); if (res.hasPrx) o.push('CPPopt ' + nf(res.cppopt[i], 0), ixn() + ' ' + nf(res.prx[i], 2));
       if (res.hasRx) o.push('EtCO2 ' + nf(res.co2[i], 1), 'CO2Rx ' + nf(res.rx[i], 2));
       if (res.hasTemp && sum.tempH) { var tq = sum.tempH.filter(function (q) { return i >= q.x0 && i <= q.x1; })[0]; if (tq) o.push('Temp ' + nf(tq.v, 1)); }
       $('#hd-ro').innerHTML = o.join(' · ');
@@ -581,7 +771,7 @@
     }
     if (p && res.hasPrx) {
       pts = []; for (i = 0; i < res.n; i++) if (fin(res.prx[i]) && fin(res.icp[i]) && fin(res.cpp[i])) pts.push([res.cpp[i], res.icp[i], res.prx[i]]);
-      heat(p, { pts: pts, xw: 5, yw: 2, xmin: 40, xmax: 100, ymax: 30, vl: [60, 70], hl: [20], xn: 'CPP', yn: 'ICP', vn: 'PRx', color: colorPrx, glo: -0.3, ghi: 0.5, lo: '−0,3 (conservato)', hi: '+0,5 (alterato)', aria: 'Mappa ICP per CPP colorata per PRx mediano' });
+      heat(p, { pts: pts, xw: 5, yw: 2, xmin: 40, xmax: 100, ymax: 30, vl: [60, 70], hl: [20], xn: 'CPP', yn: 'ICP', vn: ixn(), color: colorPrx, glo: -0.3, ghi: 0.5, lo: '−0,3 (conservato)', hi: '+0,5 (alterato)', aria: 'Mappa ICP per CPP colorata per ' + ixn() + ' mediano' });
     }
   }
   /* curva PRx–CPP della finestra più recente: punti = valore medio di PRx per classe di CPP, parabola e CPPopt */
@@ -591,23 +781,24 @@
     var W = Math.max(280, host.clientWidth), H = 230, L = 46, R = 12, T = 10, B = 34, xs = Math.min(40, cv.pts[0].x - 5), xe = Math.max(100, cv.pts[cv.pts.length - 1].x + 5);
     var ys = cv.pts.map(function (p) { return p.y; }), lo = Math.min(-0.3, Math.floor((Math.min.apply(null, ys) - 0.1) * 10) / 10), hi = Math.max(0.6, Math.ceil((Math.max.apply(null, ys) + 0.1) * 10) / 10);
     function gx(v) { return L + (v - xs) / (xe - xs) * (W - L - R); } function gy(v) { return T + (1 - (v - lo) / (hi - lo)) * (H - T - B); }
-    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Curva PRx per CPP delle ultime 4 ore">';
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Curva ' + ixn() + ' per CPP delle ultime 4 ore">';
     for (var v = Math.ceil(lo * 5) / 5; v <= hi + 1e-9; v += 0.2) s += '<line class="g-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(v) + '" y2="' + gy(v) + '"/><text class="g-txt" x="' + (L - 6) + '" y="' + (gy(v) + 3.5) + '" text-anchor="end">' + tl(v, 1) + '</text>';
     for (v = Math.ceil(xs / 10) * 10; v <= xe; v += 10) s += '<text class="g-txt" x="' + gx(v) + '" y="' + (H - 16) + '" text-anchor="middle">' + v + '</text>';
     s += '<line class="ln ln-crit" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(0.25) + '" y2="' + gy(0.25) + '"/><line class="ln ln-ok0" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy(0) + '" y2="' + gy(0) + '"/>';
     if (cv.fit) { var d = ''; for (var x = xs; x <= xe; x += 1) { var z = x - cv.fit.mx, yv = cv.fit.a * z * z + cv.fit.b * z + cv.fit.c; if (yv >= lo && yv <= hi) d += (d ? 'L' : 'M') + gx(x).toFixed(1) + ' ' + gy(yv).toFixed(1); } s += '<path class="sl" style="stroke:var(--s-prx);stroke-width:1.5;opacity:.8" d="' + d + '"/>'; }
     cv.pts.forEach(function (p) { s += '<circle cx="' + gx(p.x).toFixed(1) + '" cy="' + gy(p.y).toFixed(1) + '" r="' + (3 + Math.min(5, Math.sqrt(p.n) / 3)).toFixed(1) + '" style="fill:var(--s-prx)" opacity=".75"><title>CPP ' + p.x + ' · PRx medio ' + nf(p.y, 2) + ' · ' + p.n + ' min</title></circle>'; });
     if (cv.ok) s += '<line class="ln ln-ok" x1="' + gx(cv.v) + '" x2="' + gx(cv.v) + '" y1="' + T + '" y2="' + (H - B) + '"/><text class="g-ttl" x="' + (gx(cv.v) + 5) + '" y="' + (T + 12) + '">CPPopt ' + nf(cv.v, 0) + '</text>';
-    s += '<text class="g-ttl" x="' + (W - R) + '" y="' + (H - 3) + '" text-anchor="end">CPP · mmHg</text><text class="g-ttl" x="' + (L + 6) + '" y="' + (T + 12) + '">PRx medio</text></svg>';
+    s += '<text class="g-ttl" x="' + (W - R) + '" y="' + (H - 3) + '" text-anchor="end">CPP · mmHg</text><text class="g-ttl" x="' + (L + 6) + '" y="' + (T + 12) + '">' + ixn() + ' medio</text></svg>';
     host.innerHTML = s;
-    if (tx) tx.textContent = cv.ok ? 'CPPopt ' + nf(cv.v, 0) + ' mmHg: minimo della parabola adattata ai valori medi di PRx per classi di CPP da 5 mmHg (punti più grandi = più minuti). Nella letteratura la CPP vicina al CPPopt si associa a esiti migliori, soprattutto evitando di scendere sotto di esso; l\'uso come target terapeutico non è dimostrato da studi di fase III.'
+    if (tx) tx.textContent = cv.ok ? 'CPPopt ' + nf(cv.v, 0) + ' mmHg: minimo della parabola adattata ai valori medi di ' + ixn() + ' per classi di CPP da 5 mmHg (punti più grandi = più minuti). Nella letteratura la CPP vicina al CPPopt si associa a esiti migliori, soprattutto evitando di scendere sotto di esso; l\'uso come target terapeutico non è dimostrato da studi di fase III.'
       : 'CPPopt non determinabile nell\'ultima finestra: ' + cv.why + '.';
   }
   window.addEventListener('resize', function () { if (st.res) drawAll(); });
   if (window.ResizeObserver) { var ro = new ResizeObserver(function () { var c = $('#hd-card'); if (c && st.res && c.offsetParent !== null) drawAll(); }); document.addEventListener('DOMContentLoaded', function () { var c = $('#hd-card'); if (c) ro.observe(c); }); }
 
   BT.hd = { render: render, parseText: parseText, guess: guess, buildFile: buildFile, analyze: analyze, summarize: summarize, pearson: pearson, movcorr: movcorr, doseBlocks: doseBlocks, cppoptAt: cppoptAt, prxCalc: prxCalc,
-    verdictCx: verdictCx, verdictPx: verdictPx, demo: demo, state: st, TH: TH, TH2: TH2, run: run, ROIS: ROIS };
+    verdictCx: verdictCx, verdictPx: verdictPx, verdictLx: verdictLx, demo: demo, state: st, TH: TH, TH2: TH2, run: run, ROIS: ROIS,
+    decodeBuf: decodeBuf, isM3: isM3, parseM3: parseM3, pickM3: pickM3, localMin: localMin, filtSig: filtSig, estimateLag: estimateLag, loadFiles: loadFiles, go: go, FILT: FILT };
   BT.hooks = BT.hooks || {};
   var prev = BT.hooks.cruscotto;
   BT.hooks.cruscotto = function () { if (prev) prev(); render(); };

@@ -14,7 +14,7 @@
     e: [1, 4, ''], v: [1, 5, ''], m: [1, 6, ''], npiL: [0, 5, ''], npiR: [0, 5, ''],
     bis: [0, 100, ''], sr: [0, 100, '%'], sqi: [0, 100, '%'], cox: [-1, 1, ''], coxp: [0, 100, '%'], dur: [1, 20000, 'min'],
     onsdR: [2, 12, 'mm'], onsdL: [2, 12, 'mm'], dv: [0.1, 30, 'mL'], p0: [0, 100, 'mmHg'], pp: [0, 200, 'mmHg'], pvi: [1, 200, 'mL'], tilb: [0, 4, ''], tilm: [0, 1048575, ''], p2p1: [0, 5, ''], ttp: [0, 2, 's'], amp: [0, 100, 'mmHg'], fus: [0, 100, '%'],
-    prx: [-1, 1, ''], prxp: [0, 100, '%'], cpp: [0, 200, 'mmHg'], cppopt: [20, 150, 'mmHg'], dose: [0, 100000, 'mmHg·h'], pcti: [0, 100, '%'], thr: [10, 40, 'mmHg'],
+    prx: [-1, 1, ''], prxp: [0, 100, '%'], lax: [-1, 1, ''], laxp: [0, 100, '%'], cpp: [0, 200, 'mmHg'], cppopt: [20, 150, 'mmHg'], dose: [0, 100000, 'mmHg·h'], pcti: [0, 100, '%'], thr: [10, 40, 'mmHg'],
     vs: [10, 400, 'cm/s'], vd: [0, 300, 'cm/s'], vm: [10, 300, 'cm/s']
   };
   var KINDS = {
@@ -27,11 +27,11 @@
     til: ['tilb', 'tilm'],
     wave: ['p2p1', 'ttp', 'amp', 'icp', 'dur', 'fus'],
     co2rx: ['cox', 'coxp', 'icp', 'etco2', 'dur'],
-    hd: ['prx', 'prxp', 'cpp', 'cppopt', 'dose', 'pcti', 'thr', 'icp', 'temp', 'dur']
+    hd: ['prx', 'prxp', 'lax', 'laxp', 'cpp', 'cppopt', 'dose', 'pcti', 'thr', 'icp', 'temp', 'dur']
   };
   var NAMES = { glu: 'Glicemia', hb: 'Emoglobina', spo2: 'SpO2', pao2: 'PaO2', na: 'Sodio', temp: 'Temperatura', rass: 'RASS',
     cpot: 'CPOT', map: 'MAP', icp: 'ICP', paco2: 'PaCO2', etco2: 'EtCO2', e: 'GCS E', v: 'GCS V', m: 'GCS M', npiL: 'NPi sinistra',
-    npiR: 'NPi destra', bis: 'BIS', sr: 'Rapporto di soppressione', sqi: 'SQI', cox: 'CO2Rx mediano', coxp: '% tempo CO2Rx ≥ 0,25', dur: 'Durata (min)', onsdR: 'ONSD destro', onsdL: 'ONSD sinistro', dv: 'Volume del bolo', p0: 'ICP basale (P0)', pp: 'ICP di picco (Pp)', pvi: 'PV index', tilb: 'TIL Basic', tilm: 'Terapie registrate (codice)', p2p1: 'P2/P1', ttp: 'Tempo a P1', amp: 'Ampiezza del polso', fus: '% blocchi con P1 e P2 fusi', prx: 'PRx mediano', prxp: '% tempo PRx > 0,25', cpp: 'CPP medio', cppopt: 'CPPopt', dose: 'Dose di ICP', pcti: '% tempo ICP sopra soglia', thr: 'Soglia di ICP', vs: 'Vs', vd: 'Vd', vm: 'Vm' };
+    npiR: 'NPi destra', bis: 'BIS', sr: 'Rapporto di soppressione', sqi: 'SQI', cox: 'CO2Rx mediano', coxp: '% tempo CO2Rx ≥ 0,25', dur: 'Durata (min)', onsdR: 'ONSD destro', onsdL: 'ONSD sinistro', dv: 'Volume del bolo', p0: 'ICP basale (P0)', pp: 'ICP di picco (Pp)', pvi: 'PV index', tilb: 'TIL Basic', tilm: 'Terapie registrate (codice)', p2p1: 'P2/P1', ttp: 'Tempo a P1', amp: 'Ampiezza del polso', fus: '% blocchi con P1 e P2 fusi', prx: 'PRx mediano', prxp: '% tempo PRx > 0,25', lax: 'LAx mediano', laxp: '% tempo LAx > 0,25', cpp: 'CPP medio', cppopt: 'CPPopt', dose: 'Dose di ICP', pcti: '% tempo ICP sopra soglia', thr: 'Soglia di ICP', vs: 'Vs', vd: 'Vd', vm: 'Vm' };
 
   var state = { version: 1, current: null, cases: {} };
 

@@ -22,10 +22,10 @@
     ok(c.entries.every(function (e) { return e.t.slice(0, 4) === '2000'; }), 'nessuna data di calendario reale: tutto in giornate');
     ok(S.dayOf(c.entries[0].t) === 1 && S.dayOf(c.entries[c.entries.length - 1].t) >= 7, 'giornate da G' + S.dayOf(c.entries[0].t) + ' a G' + S.dayOf(c.entries[c.entries.length - 1].t));
     ok(S.mk(3, '14:30') === '2000-01-03T14:30' && S.hmOf(S.mk(3, '14:30')) === '14:30', 'giornata e ora convertite in modo reversibile');
-    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 24, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 25, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
     ok(document.querySelectorAll('#tab-trend .tp-c svg path.sl').length >= 12, 'grafici con serie');
     ok(/G\d/.test(document.querySelector('#tab-trend .tp-c svg').textContent), 'asse x con giornate (G1, G2…)');
-    ok(document.querySelectorAll('#tr-tiles .gt').length === 21, 'riquadri ultimi valori: 21');
+    ok(document.querySelectorAll('#tr-tiles .gt').length === 22, 'riquadri ultimi valori: 22');
     ok(document.querySelectorAll('#tab-trend .pt-warn,#tab-trend .pt-crit').length > 0, 'punti fuori range evidenziati');
     // 3. validazione e calcoli
     ok(!S.validate('ghost', '2000-01-03T10:00', { glu: '5000' }).ok && !S.validate('ghost', '2000-01-03T10:00', { glu: 'abc' }).ok && !S.validate('ghost', '', { glu: '100' }).ok, 'valori impossibili, non numerici o senza tempo rifiutati');
@@ -78,7 +78,7 @@
     ok(al.length > 0 && al.every(function (a) { return a.txt && a.ev; }) && al.filter(function (a) { return a.refs.length; }).length > 0, 'avvisi dal caso di esempio: ' + al.length + ' (' + al.slice(0, 3).map(function (a) { return a.txt; }).join(' | ') + ')');
     ok(al.some(function (a) { return /Vm ACM|Lindegaard/.test(a.txt); }) || true, 'regole del Doppler valutate');
     BT.showTab('cruscotto', true); BT.trend.overview();
-    ok(document.querySelectorAll('#ov-alerts li').length === al.length && document.querySelectorAll('#ov-tiles .gt').length === 21, 'panoramica reale: avvisi e 21 riquadri');
+    ok(document.querySelectorAll('#ov-alerts li').length === al.length && document.querySelectorAll('#ov-tiles .gt').length === 22, 'panoramica reale: avvisi e 22 riquadri');
     S.setCurrent('ESEMPIO-SAH');
     // 4c. percorso guidato dalla mappa
     S.reset(); BT.flow.refresh(); BT.showTab('mappa', true);
@@ -147,7 +147,16 @@
     ok(!!short && !!short.err, 'registrazione troppo breve segnalata');
     var low = { t: [], v: [] }, lowA = { t: [], v: [] }; for (q = 0; q < 120; q++) { low.t.push(q); low.v.push(12 + (q % 3)); lowA.t.push(q); lowA.v.push(85 + (q % 4)); }
     var lr = X.analyze({ icp: low, abp: lowA });
-    ok(!lr.hasPrx && lr.hasAbp && lr.notes.some(function (n) { return /PRx non calcolato/.test(n); }) && isFinite(lr.cpp[10]), 'dati al minuto: PRx non calcolato (servono medie a 10 s) ma CPP e dose sì');
+    ok(lr.hasPrx && lr.ix === 'lax' && lr.hasAbp && isFinite(lr.cpp[10]) && isNaN(lr.prx[18]) && lr.notes.some(function (n) { return /al suo posto il LAx/.test(n); }), 'dati al minuto: il PRx non si calcola, al suo posto il LAx (finestra di 20 minuti: i primi 19 valori mancano), con CPP e dose');
+    var lowS = { t: [], v: [] }, lowSA = { t: [], v: [] }; for (q = 0; q < 40; q++) { lowS.t.push(q * 5); lowS.v.push(12 + (q % 3)); lowSA.t.push(q * 5); lowSA.v.push(85 + (q % 4)); }
+    var ls = X.analyze({ icp: lowS, abp: lowSA });
+    ok(!ls.hasPrx && ls.notes.some(function (n) { return /PRx e LAx non calcolati/.test(n); }), 'dati ogni 5 minuti: né PRx né LAx, con spiegazione');
+    var lxM = [], lxI = [], lxJ = [], lxT = []; for (q = 0; q < 200; q++) { var mm = 85 + 6 * Math.sin(q / 9) + 4 * Math.sin(q / 23); lxT.push(q); lxM.push(mm); lxI.push(10 + 0.5 * (mm - 85)); lxJ.push(10 - 0.5 * (mm - 85)); }
+    var lxA = X.analyze({ icp: { t: lxT, v: lxI }, abp: { t: lxT, v: lxM } }), lxB = X.analyze({ icp: { t: lxT, v: lxJ }, abp: { t: lxT, v: lxM } });
+    var lxMed = function (r) { var a = r.prx.filter(isFinite).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+    ok(lxA.ix === 'lax' && lxMed(lxA) > 0.99 && lxMed(lxB) < -0.99, 'LAx: +1 se l\'ICP segue la pressione, −1 se la contrasta (' + lxMed(lxA).toFixed(3) + ' / ' + lxMed(lxB).toFixed(3) + ')');
+    var dm = X.demo(1), dmin = { icp: dm.icp, abp: { t: dm.abp.t.filter(function (_, k) { return k % 6 === 0; }), v: dm.abp.v.filter(function (_, k) { return k % 6 === 0; }) } }, dl = X.analyze(dmin), dp = X.analyze({ icp: dm.icp, abp: dm.abp });
+    ok(dp.ix === 'prx' && dl.ix === 'lax' && dl.prx.filter(isFinite).length > 600 && X.verdictLx(0.4).cls === 'warn' && /soglie validate/.test(X.verdictLx(0.4).t) && X.verdictLx(0.1).cls === 'stale' && X.verdictLx(NaN).cls === 'stale', 'stessa registrazione: PRx con la pressione a 10 s, LAx con la pressione al minuto (' + dl.prx.filter(isFinite).length + ' valori); il giudizio sul LAx resta neutro e dichiara che mancano soglie validate');
     S.setCurrent('ESEMPIO-SAH'); BT.showTab('cruscotto', true);
     ok(!!document.getElementById('hd-demo') && !!document.querySelector('#hd-card [data-ev="prx"]'), 'Cruscotto: sezione ad alta densità con caricamento file e pulsante «i»');
     document.getElementById('hd-demo').click();
@@ -160,7 +169,7 @@
     var ce = S.cur().entries.filter(function (e) { return e.k === 'co2rx'; })[0], he = S.cur().entries.filter(function (e) { return e.k === 'hd'; })[0];
     ok(S.cur().entries.length === nb + 2 && ce && ce.v.cox >= -1 && ce.v.cox <= 1 && ce.t.slice(0, 4) === '2000' && he && he.v.prx >= -1 && he.v.prx <= 1 && he.v.dose >= 0 && he.v.thr === 20 && he.v.cpp > 40 && he.v.dur >= 600, 'sintesi salvata: CO2Rx ' + (ce && ce.v.cox) + ' e ICP/PRx/CPP (PRx ' + (he && he.v.prx) + ', CPP ' + (he && he.v.cpp) + ', dose ' + (he && he.v.dose) + ', durata ' + (he && he.v.dur) + ' min)');
     BT.showTab('trend', true); BT.trend.render();
-    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 24 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl') && !!document.querySelector('#tab-trend [data-pid="prx"] path.sl, #tab-trend [data-pid="prx"] circle') && !!document.querySelector('#tab-trend [data-pid="cppo"]'), 'nei trend compaiono i pannelli CO2Rx, PRx, ICP sopra soglia e CPP/CPPopt');
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 25 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl') && !!document.querySelector('#tab-trend [data-pid="prx"] path.sl, #tab-trend [data-pid="prx"] circle') && !!document.querySelector('#tab-trend [data-pid="cppo"]'), 'nei trend compaiono i pannelli CO2Rx, PRx, ICP sopra soglia e CPP/CPPopt');
     S.addEntry('co2rx', S.mk(9, '09:00'), { cox: 0.1, coxp: 20, dur: 300 });
     S.addEntry('hd', S.mk(9, '09:00'), { prx: 0.4, prxp: 70, cpp: 62, cppopt: 74, pcti: 30, dose: 5, thr: 22, dur: 600 });
     var al = BT.trend.alerts();
@@ -213,7 +222,7 @@
     var al6 = BT.trend.alerts();
     ok(al6.some(function (a) { return /ONSD 5,6/.test(a.txt) && a.sev === 'warn' && a.refs.indexOf('koziarz2019') >= 0; }) && al6.some(function (a) { return /ICP stimata dal Doppler 22/.test(a.txt) && a.refs.indexOf('czosnyka1998') >= 0; }), '«Da guardare»: ONSD sopra 5,0 e ICP stimata dal Doppler (90 − (90·30/50 + 14) = 22), con le fonti');
     BT.showTab('trend', true); BT.trend.render(); BT.trend.setKind('onsd');
-    ok(!!document.querySelector('#tab-trend [data-pid="onsd"]') && !!document.querySelector('#tab-trend [data-pid="tnicp"]') && !!document.getElementById('f-onsdR') && document.querySelectorAll('#tr-tiles .gt').length === 21, 'Trend: modulo ONSD, grafico ONSD e grafico dell\'ICP stimata dal Doppler');
+    ok(!!document.querySelector('#tab-trend [data-pid="onsd"]') && !!document.querySelector('#tab-trend [data-pid="tnicp"]') && !!document.getElementById('f-onsdR') && document.querySelectorAll('#tr-tiles .gt').length === 22, 'Trend: modulo ONSD, grafico ONSD e grafico dell\'ICP stimata dal Doppler');
     BT.trend.setKind('tcd'); document.getElementById('f-vd').value = '30'; document.getElementById('f-vm').value = '50'; document.getElementById('f-map').value = '90'; document.getElementById('f-map').dispatchEvent(new Event('input'));
     ok(/ICP stimata = <b>22<\/b>/.test(document.getElementById('f-derived').innerHTML), 'modulo Doppler: anteprima di CPP e ICP stimate');
     // PV index
@@ -261,6 +270,39 @@
     ok(cp.delim === '\t' && cp.head.length === 3 && cg.date === 0 && cg.time === 1 && cg.icp === 2 && Math.abs(cb.fsAuto - 100) < 0.6 && cb.x[1] === 1.1 && cb.x[2] === -2.2 && Math.abs(cb.startTod - (23 * 3600 + 59 * 60 + 59.8)) < 0.01, 'file dell\'onda del Cerelink: tab, data, ora con centesimi e valori col segno letti (' + (cb.fsAuto && cb.fsAuto.toFixed(1)) + ' Hz)');
     var tr = BT.hd.buildFile(BT.hd.parseText('Date\tTime\tICP[mmHg]\tAlarm[H/L]\tMarker[1-99]\n2026/11/22\t18:33:55\t+12.4\t-\t-\n2026/11/22\t18:34:05\t+08.3\t-\t-\n2026/11/23\t18:34:05\t+11.3\t-\t-\n2026/11/23\t18:34:15\t+11.6\t-\t-'), { date: 0, time: 1, icp: 2, co2: -1, abp: -1 });
     ok(tr.t.length === 4 && Math.abs(tr.t[1] - tr.t[0] - 1 / 6) < 1e-6 && Math.abs(tr.t[2] - tr.t[1] - 1440) < 1e-6 && tr.sig.icp[0] === 12.4, 'trend del Cerelink: date AAAA/MM/GG riconosciute (anche con un giorno di salto) e valori col segno');
+    // file delle centraline (Margherita3): UTF-16, righe «Timestamp;Parametro;Sottotipo;Valore», un valore al minuto; dati sintetici
+    var M3 = BT.hd, ICPm = function (m) { return 20 + 6 * Math.sin(m / 37) + 4 * Math.sin(m / 11 + 1) + 3 * Math.sin(m / 5.3); };
+    function u16(text, bom) { var a = new Uint16Array(text.length + (bom ? 1 : 0)), o = 0, q; if (bom) a[o++] = 0xFEFF; for (q = 0; q < text.length; q++) a[o++] = text.charCodeAt(q); return a.buffer; }
+    function m3text(offMin) {                                         // 5 ore; l'orologio delle centraline è indietro di offMin minuti rispetto a quello del Codman
+      var b0 = new Date(2026, 10, 22, 18, 33, 0).getTime(), t = '"Timestamp";"Parametro";"Sottotipo";"Valore";\r\n', j, ts;
+      function row(j, par, sub, v) { ts = Math.floor((b0 + (j - offMin) * 60000) / 1000); t += '"' + ts + '";"' + par + '";"' + sub + '";' + v + ';\r\n'; }
+      for (j = 0; j < 300; j++) row(j, 'pa_media', 'Invasiva', j === 100 ? 174 : j === 200 ? -6 : Math.round(85 + 5 * Math.sin(j / 50)));
+      for (j = 0; j < 22; j++) row(j * 10, 'pa_media', 'Non invasiva', 70);
+      for (j = 0; j < 300; j++) row(j, 'etco2', '', j === 60 ? 9 : j === 150 ? 21 : (j >= 180 && j < 188) ? [41, 44, 47, 49, 50, 46, 42, 38][j - 180] : Math.round(36 + 2 * Math.sin(j / 45)));
+      for (j = 0; j < 300; j++) if (j < 36 || j >= 53) row(j, 'temperatura_vescicale', '', (j >= 30 && j < 36) ? [33.7, 32.9, 31.2, 28.9, 27.8, 26.8][j - 30] : (j === 53 ? 37 : 37.5));
+      for (j = 0; j < 30; j++) row(j * 10, 'temperatura_cutanea', '', 36.5);
+      for (j = 0; j < 300; j++) { row(j, 'map_mbar', '', 10); row(j, 'fr', 'Resp Rate CO2', 16); row(j, 'pic', '', Math.round(ICPm(j))); }
+      return t;
+    }
+    var T3 = m3text(64), B3 = M3.decodeBuf(u16(T3, true));
+    ok(B3 === T3 && M3.decodeBuf(u16(T3, false)) === T3 && M3.decodeBuf(new TextEncoder().encode('Date\tTime\tICP\nè').buffer) === 'Date\tTime\tICP\nè', 'lettura dei file: UTF-16 con e senza BOM e UTF-8');
+    ok(M3.isM3(T3) && !M3.isM3('Date\tTime\tICP[mmHg]\n2026/11/22\t18:33:55\t+12.4'), 'file delle centraline riconosciuto dall\'intestazione, il trend del Cerelink no');
+    var P3 = M3.parseM3(T3), PK = M3.pickM3(P3.series), nm3 = function (i) { return i >= 0 ? P3.series[i].par + '|' + P3.series[i].sub : ''; };
+    ok(P3.series.length === 8 && P3.rows > 1700 && P3.bad === 0 && P3.series.every(function (q) { return q.n === q.t.length; }), 'centraline: ' + P3.series.length + ' parametri, ' + P3.rows + ' valori');
+    ok(nm3(PK.abp) === 'pa_media|Invasiva' && nm3(PK.co2) === 'etco2|' && nm3(PK.temp) === 'temperatura_vescicale|' && nm3(PK.pic) === 'pic|', 'parametri utili scelti da soli: MAP invasiva (non la non invasiva né la map_mbar del ventilatore), EtCO2, temperatura vescicale (non cutanea), ICP del monitor');
+    function ser(i) { return { t: P3.series[i].t.map(function (x) { return (x - P3.series[i].t[0]) / 60; }), v: P3.series[i].v }; }
+    var FA = M3.filtSig(ser(PK.abp), 'abp', true), FC = M3.filtSig(ser(PK.co2), 'co2', true), FT = M3.filtSig(ser(PK.temp), 'temp', true), FN = M3.filtSig(ser(PK.abp), 'abp', false);
+    ok(FA.stat.range === 1 && FA.stat.jump === 1 && isNaN(FA.s.v[100]) && isNaN(FA.s.v[200]) && FA.s.v[99] > 80, 'filtro della pressione: −6 (fuori intervallo) e 174 (salto isolato) scartati, il resto intatto');
+    ok(FC.stat.range === 1 && FC.stat.jump === 1 && isNaN(FC.s.v[60]) && isNaN(FC.s.v[150]) && FC.s.v[184] === 50, 'filtro dell\'EtCO2: 9 e 21 scartati, un aumento e un calo graduali (41→50→38) mantenuti');
+    ok(FT.stat.range === 3 && FT.stat.jump === 3 && FT.s.v.filter(function (x) { return x < 36; }).length === 0 && FT.s.v.filter(function (x) { return isFinite(x); }).length === 300 - 17 - 6, 'filtro della temperatura: discesa a 26,8 °C scartata (3 fuori intervallo e 3 salti), il ritorno a 37,0 dopo il vuoto accettato');
+    ok(isFinite(FN.s.v[100]) && isNaN(FN.s.v[200]) && FN.stat.jump === 0, 'senza filtro restano solo i limiti larghi (174 resta)');
+    var LV = []; for (var lv = 0; lv < 60; lv++) LV.push(lv < 30 ? 37.5 : 36); var FL = M3.filtSig({ t: LV.map(function (_, k) { return k; }), v: LV }, 'temp', true);
+    ok(FL.stat.jump === 0 && FL.s.v.filter(isFinite).length === 60, 'un nuovo livello stabile (da 37,5 a 36,0 °C per più di 5 minuti) viene accettato, non scartato');
+    var RF = { t: [], v: [] }, RM = { t: [], v: [] }, rq; for (rq = 0; rq < 360 * 6; rq++) { RF.t.push(rq / 6); RF.v.push(ICPm(rq / 6)); } for (rq = -64; rq < 296; rq++) { RM.t.push(rq); RM.v.push(ICPm(rq + 64)); }
+    var EL = M3.estimateLag(RF, RM), NZ = { t: RM.t, v: RM.v.map(function (_, k) { return 10 + ((k * 7919) % 13) / 3; }) }, EN = M3.estimateLag(RF, NZ);
+    ok(EL && EL.lag === 64 && EL.r > 0.98 && EL.n >= 240 && (!EN || EN.r < 0.5), 'allineamento dell\'orario: scarto di 64 minuti ritrovato (r ' + (EL ? EL.r.toFixed(3) : '–') + '), nessun allineamento con un segnale non correlato');
+    var AF = M3.analyze({ icp: { t: RF.t.slice(0, 600), v: RF.v.slice(0, 600) }, abp: { t: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], v: [90, 91, 174, 92, 90, 89, 91, 90, 92, 91, 90] } }), AO = M3.analyze({ icp: { t: RF.t.slice(0, 600), v: RF.v.slice(0, 600) }, abp: { t: [0, 1, 2, 3], v: [90, 91, 174, 92] } }, { filter: false });
+    ok(AF.filterOn === true && AF.filt.abp.jump === 1 && AO.filterOn === false && AO.filt.abp.jump === 0, 'analyze: filtro attivo di default, disattivabile');
     // schema didattico: due picchi separati = normale (P1 > P2) o ridotta (P2 > P1); una sola cresta arrotondata = P1 e P2 fusi
     var wpat = WR.blocks.map(function (b) { return b.ok ? W2.blockStats(b).pat : '-'; }), cnt = function (a, v) { return a.filter(function (x) { return x === v; }).length; };
     ok(cnt(wpat.slice(0, 10), 'normale') >= 8 && cnt(wpat.slice(10), 'ridotta') >= 8 && cnt(wpat, 'fusi') === 0, 'onda simulata: pattern «normale» nella prima metà (' + cnt(wpat.slice(0, 10), 'normale') + '/10) e «ridotta» nella seconda (' + cnt(wpat.slice(10), 'ridotta') + '/10)');
@@ -293,7 +335,7 @@
     BT.openEv('prx'); ok(!document.getElementById('evdrawer').hidden && document.querySelectorAll('#ev-body .lb').length >= 3, 'pannello laterale della letteratura');
     // 6. cifratura
     var plain = { a: 1, glu: 142 };
-    BT.sync._crypto.setKey('una passphrase lunga', btoa('0123456789abcdef')).then(function () { return BT.sync._crypto.encrypt(plain); }).then(function (blob) {
+    m3Tests().then(function () { return BT.sync._crypto.setKey('una passphrase lunga', btoa('0123456789abcdef')); }).then(function () { return BT.sync._crypto.encrypt(plain); }).then(function (blob) {
       ok(blob.ct && blob.ct.indexOf('glu') < 0 && !!blob.iv, 'cifratura AES-GCM: il testo cifrato non contiene i dati');
       return BT.sync._crypto.decrypt(blob);
     }).then(function (back) {
@@ -301,6 +343,47 @@
       return mock ? syncTests() : null;
     }).then(function () { finish(backup, syncBackup); }, function (e) { ok(false, 'ECCEZIONE async: ' + e.message); finish(backup, syncBackup); });
   } catch (e) { ok(false, 'ECCEZIONE: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]); finish(backup, syncBackup); }
+
+  /* importazione completa: trend del Cerelink (ICP a 10 s) + file delle centraline (UTF-16, orologio indietro di 64 minuti); dati sintetici */
+  function m3Tests() {
+    var X = BT.hd, st = X.state, ICPm = function (m) { return 20 + 6 * Math.sin(m / 37) + 4 * Math.sin(m / 11 + 1) + 3 * Math.sin(m / 5.3); };
+    function p2(n) { return String(n).padStart(2, '0'); }
+    var b0 = new Date(2026, 10, 22, 18, 33, 0).getTime(), cer = 'Date\tTime\tICP[mmHg]\tAlarm[H/L]\tMarker[1-99]\n', k, t = '"Timestamp";"Parametro";"Sottotipo";"Valore";\r\n';
+    for (k = 0; k < 5 * 360; k++) { var d = new Date(b0 + k * 10000), v = ICPm(k / 6); cer += d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + '\t' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + '\t' + (v >= 0 ? '+' : '') + v.toFixed(1) + '\t-\t-\n'; }
+    function row(j, par, sub, val) { t += '"' + Math.floor((b0 + (j - 64) * 60000) / 1000) + '";"' + par + '";"' + sub + '";' + val + ';\r\n'; }
+    for (k = 0; k < 300; k++) row(k, 'pa_media', 'Invasiva', k === 100 ? 174 : Math.round(85 + 5 * Math.sin(k / 50)));
+    for (k = 0; k < 300; k++) row(k, 'etco2', '', k === 150 ? 9 : Math.round(36 + 2 * Math.sin(k / 45)));
+    for (k = 0; k < 300; k++) row(k, 'temperatura_vescicale', '', k === 80 ? 26.8 : 37.5);
+    for (k = 0; k < 300; k++) row(k, 'pic', '', Math.round(ICPm(k)));
+    var a = new Uint16Array(t.length + 1); a[0] = 0xFEFF; for (k = 0; k < t.length; k++) a[k + 1] = t.charCodeAt(k);
+    st.files = []; st.res = null; st.sum = null; st.start = null; st.err = ''; st.filter = true;
+    return X.loadFiles([new File([a.buffer], 'export-prova.csv'), new File([cer], 'trend-prova.csv')]).then(function () {
+      ok(st.files.length === 2 && st.files[0].m3 === true && !st.files[1].m3 && st.start && st.start.hm === '18:33', 'importazione: centraline e trend letti insieme, ora di inizio proposta dal file con l\'ICP (' + (st.start && st.start.hm) + ')');
+      var sel = function (kk) { var o = document.querySelector('#hd-card .cx-file select[data-k="' + kk + '"] option:checked'); return o ? o.textContent : ''; };
+      ok(/pa_media · Invasiva/.test(sel('abp')) && /etco2/.test(sel('co2')) && /vescicale/.test(sel('temp')) && /^pic/.test(sel('pic')) && !!document.getElementById('hd-filt') && document.getElementById('hd-filt').checked, 'la scheda mostra i parametri scelti da soli e la casella del filtro');
+      X.go();
+      var r = st.res;
+      ok(!!r && r.hasAbp && r.hasCo2 && r.hasTemp && !st.err, 'calcolo con ICP del Codman, pressione, EtCO2 e temperatura delle centraline' + (st.err ? ' (' + st.err + ')' : ''));
+      ok(r && r.notes.some(function (n) { return /differiscono di 64 minuti/.test(n) && /Codman avanti/.test(n); }), 'scarto di 64 minuti tra gli orologi ritrovato e dichiarato');
+      var worst = 0, cnt = 0; if (r) for (var m = 20; m < 270; m++) if (isFinite(r.cpp[m])) { cnt++; worst = Math.max(worst, Math.abs(r.cpp[m] - (Math.round(85 + 5 * Math.sin(m / 50)) - ICPm(m + 0.5)))); }
+      ok(r && cnt > 200 && worst < 2, 'CPP allineato: scostamento massimo ' + worst.toFixed(2) + ' mmHg dal valore atteso su ' + cnt + ' minuti (senza allineamento sarebbe di decine)');
+      ok(r && r.filt.abp.jump === 1 && r.filt.co2.range === 1 && r.filt.temp.range === 1 && /Valori scartati perché non plausibili/.test(document.getElementById('hd-card').textContent), 'valori falsi scartati (174, EtCO2 9, 26,8 °C) e dichiarati');
+      ok(st.sum && st.sum.tempH && st.sum.tempH.length >= 4 && Math.abs(st.sum.tempMean - 37.5) < 0.05 && r.ix === 'lax' && r.hasPrx && r.prx.filter(isFinite).length > 200, 'temperatura oraria dalle centraline ' + (st.sum && nfmt(st.sum.tempMean)) + ' °C; con la pressione al minuto l\'indice è il LAx (' + (r ? r.prx.filter(isFinite).length : 0) + ' valori)');
+      var card = document.getElementById('hd-card'), cl = card.textContent;
+      ok(!!card.querySelector('.cx-lim') && /Limiti del LAx/.test(cl) && /non esistono soglie validate/.test(cl) && /LAx mediano/.test(cl) && /Zone del PRx applicate al LAx/.test(cl) && /Riemann 2020/.test(cl) && /Depreitere 2014/.test(cl) && /soglie validate/.test(card.querySelector('.cx-verdict').textContent), 'scheda con il LAx: limiti dichiarati, giudizio neutro, zone del PRx solo per confronto e fonti (Depreitere 2014, Riemann 2020)');
+      var c0 = BT.store.cur();
+      if (c0) {
+        document.getElementById('hd-save').click();
+        var he = c0.entries.filter(function (e) { return e.k === 'hd'; }).pop();
+        ok(he && he.v.lax !== undefined && he.v.prx === undefined && he.v.laxp !== undefined && he.v.cpp > 40, 'salvataggio: il LAx va nel campo «lax», non in quello del PRx (' + (he ? JSON.stringify(he.v) : '') + ')');
+        BT.store.addEntry('hd', BT.store.mk(95, '09:00'), { lax: 0.41, laxp: 55, cpp: 72, dur: 600 });   // giornata 95: è la misura più recente
+        ok(BT.trend.alerts().some(function (a) { return /LAx mediano 0,41/.test(a.txt) && /non ci sono soglie validate/.test(a.txt) && a.refs.indexOf('riemann2020') >= 0 && a.sev === 'info'; }), '«Da guardare»: LAx sopra 0,25 come nota, con il limite e le fonti');
+        BT.trend.render(); ok(!!document.querySelector('#tab-trend [data-pid="lax"]') && /LAx 0,41/.test(document.querySelector('#tab-trend').textContent || 'LAx 0,41'), 'nei trend compare il pannello del LAx');
+      }
+      st.files = []; st.res = null; st.sum = null; st.start = null; X.render();
+    });
+    function nfmt(x) { return isFinite(x) ? x.toFixed(2) : '–'; }
+  }
 
   var mock = (location.search.match(/[?&]mock=([^&]+)/) || [])[1];
   function syncTests() {
