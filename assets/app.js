@@ -1,4 +1,4 @@
-/* BrainTrack: mappa dei dati, ammissione, cruscotto di esempio, PV index e letteratura. */
+/* BrainTrack: mappa dei dati, ammissione, PV index e letteratura. */
 
 (function(){
 const BT=window.BT;
@@ -282,135 +282,6 @@ function renderAmm(){
 }
 $('#pathsel').addEventListener('click',function(e){const b=e.target.closest('[data-p]');if(b){path=b.dataset.p;renderAmm();}});
 
-/* ---------- cruscotto: dati simulati ---------- */
-function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
-const N=1440, OFF=359; /* indice i = minuti da 18:01 di ieri; t = i − 359 = minuti dalla mezzanotte di oggi */
-const sm=function(x){x=clamp(x,0,1);return x*x*(3-2*x);};
-const D=(function(){
-  const r=rng(11),o={icp:[],map:[],cpp:[],prx:[],co2:[],opt:[]};var n1=0,n2=0,n3=0,n4=0;
-  for(var i=0;i<N;i++){
-    var t=i-OFF;
-    var e1=t<840?0:t<900?sm((t-840)/60):t<985?1:Math.exp(-(t-985)/22);
-    var e2=t<270?0:t<300?sm((t-270)/30):t<315?1:Math.exp(-(t-315)/12);
-    n1=.8*n1+.2*(r()-.5)*4; n2=.85*n2+.15*(r()-.5)*8; n3=.9*n3+.1*(r()-.5)*1.4; n4=.8*n4+.2*(r()-.5)*2;
-    var icp=11.5+1.5*Math.sin(i/110)+.9*Math.sin(i/17)+17*e1+7*e2+n1;
-    var mp=85+4*Math.sin(i/140+1)+6*e1+3*e2+n2;
-    o.icp.push(icp);o.map.push(mp);o.cpp.push(mp-icp);
-    o.prx.push(clamp(-.02+.12*Math.sin(i/230)+.42*e1+.2*e2+n3,-1,1));
-    o.co2.push(34+1.2*Math.sin(i/80)+n4*.5);
-    o.opt.push(76+2.5*Math.sin(i/260));
-  }
-  return o;
-})();
-const EV=[
- {t:310,k:'O',n:`Mannitolo`},{t:540,k:'P',n:`Pupillometria: NPi 4,4 / 4,3`},{t:660,k:'V',n:`PV index 28 mL`},
- {t:720,k:'G',n:`GCS 7T (E2 VT M5)`},{t:940,k:'D',n:`Doppler ACM dx: PI 1,2`},{t:985,k:'O',n:`NaCl 3% in bolo`},
- {t:1005,k:'S',n:`Sedazione aumentata`},{t:1060,k:'P',n:`Pupillometria: NPi 4,3 / 4,4`}
-];
-const GH=[
- {L:'G',n:'Glicemia',v:'142',u:'mg/dL',r:'80–180',s:'ok',a:'2 h fa'},
- {L:'H',n:'Emoglobina',v:'8,6',u:'g/dL',r:'7–9',s:'stale',a:'14 h fa · vecchio'},
- {L:'O',n:'Ossigenazione',v:'96',u:'% SpO2',r:'94–97',s:'ok',a:'adesso'},
- {L:'S',n:'Sodio',v:'148',u:'mEq/L',r:'135–155',s:'ok',a:'2 h fa · osmoterapia'},
- {L:'T',n:'Temperatura',v:'38,2',u:'°C',r:'evitare > 38,0',s:'warn',a:'adesso'},
- {L:'C',n:'Comfort',v:'−3',u:'RASS',r:'da protocollo',s:'ok',a:'1 h fa'},
- {L:'A',n:'Pressione arteriosa',v:'86 / 75',u:'MAP / CPP',r:'MAP ≥ 80 · CPP ≥ 60',s:'ok',a:'adesso'},
- {L:'P',n:'PaCO2',v:'38',u:'mmHg',r:'35–45 · gradiente 4',s:'ok',a:'2 h fa'}
-];
-const EX=[
- ['GCS','7T (E2 VT M5)','6 h fa'],
- ['Pupille','NPi 4,3 / 4,4 · diametro 3 / 3 mm','20 min fa'],
- ['Doppler ACM dx','Vs 118 · Vd 38 · Vm 65 · PI 1,2','2 h fa'],
- ['PV index','28 mL (ΔV 2 mL: 11 → 13 mmHg)','7 h fa']
-];
-const S={cur:940+OFF,thr:true,opt:true,ev:true};
-function clock(i){var t=i-OFF,m=((t%1440)+1440)%1440,h=Math.floor(m/60),mm=m%60;return String(h).padStart(2,'0')+':'+String(mm).padStart(2,'0');}
-function dayOf(i){return i-OFF<0?'ieri':'oggi';}
-const KEV={'ICP':'dose','MAP':'map','CPP':'dose','PRx':'prx','EtCO2':'paco2','CPP − CPPopt':'prx'};
-function renderKpis(i){
-  const icp=D.icp[i],mp=D.map[i],cp=D.cpp[i],px=D.prx[i],co=D.co2[i],dl=cp-D.opt[i];
-  const it=[
-   ['ICP',f(icp,1),'mmHg','--s-icp',icp>22?['crit','sopra soglia']:['ok','entro soglia']],
-   ['MAP',f(mp,0),'mmHg','--s-map',null],
-   ['CPP',f(cp,0),'mmHg','--s-cpp',cp<60?['crit','sotto 60']:['ok','sopra 60']],
-   ['PRx',f(px,2),'','--s-prx',px>.25?['crit','alterata']:px>.05?['warn','borderline']:['ok','conservata']],
-   ['EtCO2',f(co,0),'mmHg','--ink',null],
-   ['CPP − CPPopt',(dl>0?'+':'')+f(dl,0),'mmHg','--ink',Math.abs(dl)>10?['warn','lontano dal CPPopt']:['ok','vicino al CPPopt']]
-  ];
-  $('#kpis').innerHTML=it.map(function(k){return `<div class="kpi"><span class="eyebrow">${k[0]} ${BT.evBtn(KEV[k[0]])}</span><span class="kv" style="color:var(${k[3]})">${k[1]}<small>${k[2]}</small></span>${k[4]?`<span class="pill ${k[4][0]}">${k[4][1]}</span>`:'<span class="pill" style="visibility:hidden">&nbsp;</span>'}</div>`;}).join('');
-}
-const GEV={G:'glu',H:'hb',O:'o2',S:'na',T:'temp',C:'comfort',A:'map',P:'paco2'},XEV={'GCS':'gcs','Pupille':'npi','Doppler ACM dx':'tcd_v','PV index':'pvi'};
-function renderStatic(){
-  $('#ghost').innerHTML=GH.map(function(g){return `<div class="gt" data-s="${g.s}"><div class="gl"><b>${g.L}</b>${g.n} ${BT.evBtn(GEV[g.L])}</div><div class="gv">${g.v}<small>${g.u}</small></div><div class="gr">${g.r} · ${g.a}</div></div>`;}).join('');
-  $('#exams').innerHTML=EX.map(function(x){return `<div class="exam"><span><b>${x[0]} ${BT.evBtn(XEV[x[0]])}</b>${x[1]}</span><em>${x[2]}</em></div>`;}).join('');
-}
-var chartGeom=null;
-function drawChart(){
-  const host=$('#chart'); if(!host||!host.clientWidth)return;
-  const W=Math.max(300,host.clientWidth),cp=W<560,L=cp?36:46,Rr=12;
-  const P=[{id:'icp',h:cp?120:150,lo:0,hi:40,tk:[0,10,20,30,40]},{id:'cpp',h:cp?110:130,lo:40,hi:110,tk:[40,60,80,100]},{id:'prx',h:cp?90:110,lo:-.6,hi:.8,tk:[-.5,0,.5]}];
-  var y=8; P.forEach(function(p){p.y0=y;y+=p.h+14;});
-  const laneY=y, lane=S.ev?36:0; y+=lane; const axisY=y, H=axisY+24;
-  const sx=function(i){return L+(W-L-Rr)*i/(N-1);};
-  const sy=function(p,v){return p.y0+p.h*(1-(clamp(v,p.lo,p.hi)-p.lo)/(p.hi-p.lo));};
-  const line=function(a,p){var d='';for(var i=0;i<N;i++){d+=(i?'L':'M')+sx(i).toFixed(1)+' '+sy(p,a[i]).toFixed(1);}return d;};
-  const area=function(a,p){return line(a,p)+'L'+sx(N-1).toFixed(1)+' '+(p.y0+p.h)+'L'+L+' '+(p.y0+p.h)+'Z';};
-  var s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Andamento di ICP, MAP, CPP e PRx nelle ultime 24 ore (dati simulati)">`;
-  P.forEach(function(p){
-    p.tk.forEach(function(v){var yy=sy(p,v).toFixed(1);s+=`<line class="${v===0&&p.id==='prx'?'g-zero':'g-grid'}" x1="${L}" x2="${W-Rr}" y1="${yy}" y2="${yy}"/><text class="g-txt" x="${L-6}" y="${(+yy+3.5).toFixed(1)}" text-anchor="end">${f(v,p.id==='prx'?1:0).replace('−0,0','0')}</text>`;});
-  });
-  const pI=P[0],pC=P[1],pX=P[2];
-  s+=`<text class="g-ttl" x="${L+6}" y="${pI.y0+13}">ICP · mmHg</text><text class="g-ttl" x="${L+6}" y="${pC.y0+13}">MAP e CPP · mmHg · fascia verde 60–70 di esempio</text><text class="g-ttl" x="${L+6}" y="${pX.y0+13}">PRx</text>`;
-  if(S.thr){
-    const ty=sy(pI,22);
-    s+=`<defs><clipPath id="cl1"><rect x="${L}" y="${pI.y0}" width="${W-L-Rr}" height="${(ty-pI.y0).toFixed(1)}"/></clipPath></defs><path class="a-dose" clip-path="url(#cl1)" d="${area(D.icp,pI)}"/><line class="l-thr" x1="${L}" x2="${W-Rr}" y1="${ty.toFixed(1)}" y2="${ty.toFixed(1)}"/><text class="g-txt" x="${W-Rr-2}" y="${(ty-4).toFixed(1)}" text-anchor="end" style="fill:var(--crit-text)">soglia 22</text>`;
-  }
-  s+=`<path class="l-icp" d="${line(D.icp,pI)}"/>`;
-  s+=`<rect class="a-band" x="${L}" y="${sy(pC,70).toFixed(1)}" width="${W-L-Rr}" height="${(sy(pC,60)-sy(pC,70)).toFixed(1)}"/>`;
-  s+=`<path class="l-map" d="${line(D.map,pC)}"/>`;
-  if(S.opt)s+=`<path class="l-opt" d="${line(D.opt,pC)}"/>`;
-  s+=`<path class="l-cpp" d="${line(D.cpp,pC)}"/>`;
-  const y25=sy(pX,.25);
-  s+=`<defs><clipPath id="cl2"><rect x="${L}" y="${pX.y0}" width="${W-L-Rr}" height="${(y25-pX.y0).toFixed(1)}"/></clipPath></defs><path class="a-prx" clip-path="url(#cl2)" d="${area(D.prx,pX)}"/><line class="l-ref" x1="${L}" x2="${W-Rr}" y1="${y25.toFixed(1)}" y2="${y25.toFixed(1)}"/><text class="g-txt" x="${W-Rr-2}" y="${(y25-4).toFixed(1)}" text-anchor="end" style="fill:var(--s-prx)">0,25</text><path class="l-prx" d="${line(D.prx,pX)}"/>`;
-  if(S.ev){
-    s+=`<line class="g-grid" x1="${L}" x2="${W-Rr}" y1="${laneY+18}" y2="${laneY+18}"/>`;
-    EV.forEach(function(e,k){var x=sx(e.t+OFF).toFixed(1);s+=`<g class="ev" data-ev="${k}"><line x1="${x}" x2="${x}" y1="${P[0].y0}" y2="${laneY+10}"/><circle cx="${x}" cy="${laneY+18}" r="8"/><text x="${x}" y="${laneY+21.2}">${e.k}</text></g>`;});
-  }
-  for(var k=0;k<=6;k++){
-    if(cp&&k%2)continue;
-    var i=N-1-240*k,x=sx(i),anc=k===0?'end':k===6?'start':'middle';
-    s+=`<line class="g-grid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${axisY}" y2="${axisY+4}"/><text class="g-txt" x="${x.toFixed(1)}" y="${axisY+17}" text-anchor="${anc}">${(i-OFF<0?'ieri ':'')+clock(i)}</text>`;
-  }
-  s+=`<g class="cur" id="cur"><line id="cl" x1="0" x2="0" y1="${P[0].y0}" y2="${axisY}"/><circle id="c1" r="4.5" style="fill:var(--s-icp)"/><circle id="c2" r="4.5" style="fill:var(--s-cpp)"/><circle id="c3" r="4.5" style="fill:var(--s-prx)"/></g><rect id="hit" x="${L}" y="0" width="${W-L-Rr}" height="${axisY}" fill="transparent"/></svg>`;
-  host.innerHTML=s; chartGeom={W:W,L:L,R:Rr,P:P,sx:sx,sy:sy};
-  moveCursor(S.cur);
-}
-function moveCursor(i){
-  S.cur=i; if(!chartGeom)return;
-  const g=chartGeom,x=g.sx(i);
-  const set=function(id,a){const el=$('#'+id);if(el)for(var k in a)el.setAttribute(k,a[k]);};
-  set('cl',{x1:x,x2:x});
-  set('c1',{cx:x,cy:g.sy(g.P[0],D.icp[i])});
-  set('c2',{cx:x,cy:g.sy(g.P[1],D.cpp[i])});
-  set('c3',{cx:x,cy:g.sy(g.P[2],D.prx[i])});
-  const t=i-OFF; var near=-1;
-  EV.forEach(function(e,k){if(Math.abs(e.t-t)<=8)near=k;});
-  $$('.ev').forEach(function(el){el.classList.toggle('on',+el.dataset.ev===near);});
-  renderKpis(i);
-  $('#caption').innerHTML=`<span><b>${clock(i)}</b> ${dayOf(i)}</span>`+(near>=0?`<span class="pill new">${EV[near].k} · ${EV[near].n}</span>`:'<span class="small">Nessun evento in questo minuto</span>');
-}
-function onPointer(e){
-  if(!chartGeom)return; const svg=$('#chart svg'); if(!svg)return;
-  const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)*(chartGeom.W/r.width);
-  moveCursor(clamp(Math.round((x-chartGeom.L)/(chartGeom.W-chartGeom.L-chartGeom.R)*(N-1)),0,N-1));
-}
-$('#chart').addEventListener('pointermove',onPointer);
-$('#chart').addEventListener('pointerdown',onPointer);
-[['t-thr','thr'],['t-opt','opt'],['t-ev','ev']].forEach(function(a){
-  $('#'+a[0]).addEventListener('click',function(){S[a[1]]=!S[a[1]];this.setAttribute('aria-pressed',S[a[1]]);drawChart();});
-});
-$('#t-now').addEventListener('click',function(){moveCursor(N-1);});
-
 /* ---------- PV index ---------- */
 const FLOW=[
  ['1 · Basale',`Si registra <code>P0</code>, l'ICP stabile prima del bolo, letto sul monitor.`],
@@ -475,7 +346,7 @@ function showTab(name,keepHash){
   TABS.forEach(function(t){const p=$('#tab-'+t);if(p)p.hidden=t!==name;});
   $$('.tab').forEach(function(b){b.setAttribute('aria-selected',b.dataset.tab===name);});
   if(!keepHash&&location.hash!=='#'+name)location.hash=name;
-  requestAnimationFrame(function(){drawEdges();drawChart();drawPV();});
+  requestAnimationFrame(function(){drawEdges();drawPV();});
   if(BT.hooks&&BT.hooks[name])BT.hooks[name]();
   window.scrollTo({top:0});
 }
@@ -485,11 +356,11 @@ window.addEventListener('hashchange',function(){showTab(location.hash.slice(1),t
 /* ---------- avvio ---------- */
 BT.NODES=NODES;BT.BY=BY;BT.lineage=lineage;BT.showTab=showTab;BT.hooks=BT.hooks||{};
 BT.init=function(){
-buildMap();buildSitemap();renderAmm();renderLit();renderStatic();updPV();updBolus();
+buildMap();buildSitemap();renderAmm();renderLit();updPV();updBolus();
 select('prx',false);
 showTab(location.hash.slice(1)||'mappa',true);
-if(window.ResizeObserver){new ResizeObserver(function(){drawEdges();drawChart();drawPV();}).observe(document.body);}
-else{window.addEventListener('resize',function(){drawEdges();drawChart();drawPV();});}
-if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){drawEdges();drawChart();drawPV();});}
+if(window.ResizeObserver){new ResizeObserver(function(){drawEdges();drawPV();}).observe(document.body);}
+else{window.addEventListener('resize',function(){drawEdges();drawPV();});}
+if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){drawEdges();drawPV();});}
 };
 })();

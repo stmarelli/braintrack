@@ -123,7 +123,7 @@
     <div class="intro">
       <p class="eyebrow">Schermata «Panoramica»</p>
       <h1>Il letto in una schermata</h1>
-      <p class="lead">I parametri veri del caso selezionato, con ciò che richiede attenzione e la gravità d'ingresso. Sotto trovi il monitoraggio ad alta densità: carichi i file dei monitor e ottieni ICP, pressione arteriosa, PRx, CPPopt, CO2Rx e dose di ICP in un unico grafico. In fondo, ripiegato, resta un esempio statico dello schermo con dati simulati.</p>
+      <p class="lead">I parametri veri del caso selezionato, con ciò che richiede attenzione e la gravità d'ingresso. Sotto trovi il monitoraggio ad alta densità: carichi i file dei monitor e ottieni ICP, pressione arteriosa, PRx, CPPopt, CO2Rx e dose di ICP in un unico grafico.</p>
     </div>
     <div class="card patient" id="ov-head"></div>
     <div class="card" id="ov-alerts" style="margin-bottom:14px"></div>
@@ -131,42 +131,6 @@
     <div class="tiles" id="ov-tiles"></div>
     <div class="card" id="hd-card" style="margin-top:22px"></div>
     <div class="card" id="til-card" style="margin-top:22px"></div>
-    <details class="card sim-det" id="sim-det" style="margin-top:22px"><summary>Esempio di schermata con segnali ad alta densità (dati simulati)</summary>
-    <div class="sim" style="margin-top:14px"><span class="pill warn">Dati simulati</span><span>Serve a decidere layout e informazioni. Non rappresenta un paziente reale.</span></div>
-    <div class="card patient">
-      <div><p class="eyebrow">Letto 4 · esempio</p><h2>Trauma cranico, giorno 3</h2></div>
-      <div class="tags">
-        <span class="tag sev">Marshall III</span><span class="tag sev">Rotterdam 3</span><span class="tag sev">GCS territorio 6 (intubato)</span>
-        <span class="tag">ICP parenchimale</span><span class="tag">ABP</span><span class="tag">EtCO2</span>
-      </div>
-    </div>
-    <div class="kpis" id="kpis"></div>
-    <div class="card">
-      <div class="tools">
-        <h3 style="margin:0">Ultime 24 ore · mediana a 1 minuto <button type="button" class="evi" data-ev="dose" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button><button type="button" class="evi" data-ev="prx" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
-        <div class="toggles">
-          <button class="tg" id="t-thr" aria-pressed="true">Soglia e dose di ICP</button>
-          <button class="tg" id="t-opt" aria-pressed="true">CPPopt</button>
-          <button class="tg" id="t-ev" aria-pressed="true">Eventi</button>
-          <button class="tg" id="t-now">Vai a ora</button>
-        </div>
-      </div>
-      <div id="chart"></div>
-      <div class="caption" id="caption"></div>
-      <p class="evkey">O osmoterapia · S sedazione · D Doppler · P pupille · G GCS · V PV index</p>
-    </div>
-    <div class="two">
-      <div class="card">
-        <h3>GHOST-CAP alle 18:00 <button type="button" class="evi" data-ev="ghost" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
-        <div class="ghost" id="ghost"></div>
-        <p class="small" style="margin-top:10px">Intervalli tratti dall'editoriale GHOST-CAP (Taccone 2020) e dal consenso ESICM, modificabili dalle impostazioni. Il riquadro tratteggiato indica un dato troppo vecchio per fidarsi.</p>
-      </div>
-      <div class="card">
-        <h3>Ultimi esami <button type="button" class="evi" data-ev="neuro" aria-label="Letteratura e cut-off" title="Letteratura e cut-off">i</button></h3>
-        <div id="exams"></div>
-      </div>
-    </div>
-    </details>
   </section>
 
   <!-- PV INDEX -->

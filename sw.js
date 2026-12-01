@@ -1,7 +1,7 @@
 /* Service worker di BrainTrack: tiene una copia dei file dell'app per usarla offline.
    Con la rete scarica sempre la versione più recente; senza rete usa la copia salvata.
    Non tocca i dati dei pazienti (stanno nell'archivio locale del browser, non qui). */
-const CACHE = 'braintrack-v0.9';
+const CACHE = 'braintrack-v0.10';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './assets/styles.css', './assets/fonts.css', './assets/data.js', './assets/evidence.js', './assets/app.js', './assets/store.js', './assets/charts.js',
   './assets/trend.js', './assets/admission.js', './assets/scores.js', './assets/sync.js', './assets/main.js', './assets/logo.png', './assets/favicon.png', './assets/flow.js', './assets/hd.js', './assets/pv.js', './assets/til.js', './assets/wave.js',

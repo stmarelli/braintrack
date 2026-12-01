@@ -396,7 +396,6 @@ table.reg td.mono{white-space:nowrap}
 .alerts li.al-warn{border-color:var(--warn);background:var(--warn-soft)}
 .al-t{flex:1 1 240px;font-size:14px}
 .alerts .lr{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.sim-det summary{cursor:pointer;font-weight:600}
 
 input[type=text],input[type=password],input[type=number],input[type=time],input[type=search],select,textarea{font:400 14px var(--f-body);padding:9px 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface);color:var(--ink)}
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
