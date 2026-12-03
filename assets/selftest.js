@@ -101,6 +101,64 @@
     S.addEntry('ghost', S.mk(1, '08:00'), { glu: 120, map: 85, icp: 12 });
     ok(BT.flow.status().n === 1 && document.querySelectorAll('#tab-trend .stepper li.done').length >= 2, 'dopo una misura il percorso segna i passi completati');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
+    // 4c-bis. reparto: 8 letti, inserimento, togli dal letto, archivio
+    S.reset(); BT.flow.refresh(); BT.showTab('reparto', true);
+    var Q = function (s) { return document.querySelector(s); }, QA = function (s) { return document.querySelectorAll(s); }, dlg = Q('#wd-dlg');
+    ok(!Q('#tab-reparto').hidden && QA('#ward-root .bed').length === 8 && QA('#ward-root .bed.free').length === 8 && !!Q('#ward-root [data-w="sample"]') && !!Q('#tab-reparto #import-guide'), 'reparto: 8 letti liberi, proposta del paziente simulato e istruzioni di importazione');
+    Q('#ward-root .bed[data-bed="3"] [data-w="add"]').click();
+    ok(dlg.open && Q('#wd-id').value === 'BT-001' && QA('#wd-path [data-p]').length === 5, 'letto libero: finestra di inserimento con codice proposto e patologie');
+    Q('#wd-id').value = 'Mario Rossi'; dlg.querySelector('[data-w="create"]').click();
+    ok(dlg.open && !S.list().length && /2–24 caratteri/.test(Q('#wd-msg').textContent), 'codice con nome: rifiutato anche dal letto');
+    Q('#wd-id').value = 'BT-001'; Q('#wd-path [data-p="SAH"]').click(); dlg.querySelector('[data-w="create"]').click();
+    ok(!dlg.open && S.occupant(3) === 'BT-001' && S.cur().pathology === 'SAH' && !Q('#tab-ammissione').hidden && /Letto 3/.test(Q('#case-chip').textContent), 'paziente inserito nel letto 3: si apre l\'ammissione e l\'intestazione dice il letto');
+    ok(!S.setBed('BT-001', 9) && !S.setBed('BT-001', 0) && S.createCase('BT-002', 'TBI').ok && !S.setBed('BT-002', 3), 'letti solo da 1 a 8 e mai due pazienti nello stesso letto');
+    S.setCurrent('BT-001'); S.addEntry('ghost', S.mk(2, '08:00'), { map: 70, icp: 18 }); S.addEntry('hd', S.mk(2, '09:00'), { prx: 0.31, cpp: 55, icp: 22 });
+    BT.showTab('reparto', true);
+    var b3 = Q('#ward-root .bed[data-bed="3"]');
+    ok(b3.classList.contains('occ') && /BT-001/.test(b3.textContent) && /PRx0,31/.test(b3.textContent) && /CPP55/.test(b3.textContent) && /ICP22/.test(b3.textContent) && b3.classList.contains('sev-crit') && /attenzione/.test(b3.textContent), 'letto occupato: codice, ultimi ICP, CPP e PRx e avviso (' + b3.textContent.slice(0, 90) + ')');
+    S.setCurrent('BT-002'); var sevAltro = BT.trend.alerts(S.state().cases['BT-001']).length;
+    ok(sevAltro > 0 && BT.trend.alerts().length === 0 && S.cur().id === 'BT-002', 'gli avvisi di un letto si calcolano senza cambiare il paziente selezionato');
+    ok(!!Q('#wd-loose [data-case="BT-002"]'), 'un caso senza letto compare nell\'elenco sotto il reparto');
+    Q('#ward-root .bed[data-bed="3"] .f-act [data-w="out"]').click(); Q('#wd-why').value = 'trasf'; dlg.querySelector('[data-w="doout"]').click();
+    var st1 = S.state().cases['BT-001'].stay;
+    ok(!dlg.open && !S.occupant(3) && st1.out && st1.why === 'trasf' && st1.bed === 0 && S.state().cases['BT-001'].entries.length === 2, 'togli dal letto: letto libero, caso archiviato con motivo e dati intatti, numero di letto cancellato');
+    Q('#ward-root [data-w="view"][data-v="arch"]').click();
+    var row = Q('#wd-arch [data-case="BT-001"]');
+    ok(!!row && /Trasferimento/.test(row.textContent) && /Emorragia subaracnoidea/.test(row.textContent), 'elenco dei pazienti archiviati con patologia e motivo');
+    row.querySelector('[data-w="open"]').click();
+    ok(!Q('#tab-cruscotto').hidden && S.cur().id === 'BT-001' && /Archiviato/.test(Q('#ov-head').textContent) && QA('#ov-tiles .gt').length === 22 && !Q('#ov-head [data-w="out"]'), 'dall\'archivio si rivedono i dati nel Cruscotto');
+    BT.showTab('reparto', true); Q('#wd-arch [data-case="BT-001"] [data-w="place"]').click(); dlg.querySelector('[data-w="setbed"][data-bed="5"]').click();
+    ok(S.occupant(5) === 'BT-001' && !S.state().cases['BT-001'].stay.out && !!Q('#ward-root .bed[data-bed="5"].occ'), 'dall\'archivio si rimette a letto');
+    BT.showTab('cruscotto', true); Q('#ov-head [data-w="out"]').click(); dlg.querySelector('[data-w="doout"]').click();
+    ok(!S.occupant(5) && /Archiviato/.test(Q('#ov-head').textContent), 'si può togliere dal letto anche dal Cruscotto');
+    // salvataggio, unione tra dispositivi, pulizia dei valori
+    var Wa = S.cleanCase(JSON.parse(S.exportJSON('BT-001')).case), Wb = JSON.parse(JSON.stringify(Wa));
+    Wb.stay = { bed: 2, out: false, ts: Wa.stay.ts + 10 };
+    ok(Wa.stay.out && S.mergeCase(Wa, S.cleanCase(Wb)).stay.bed === 2 && S.mergeCase(S.cleanCase(Wb), Wa).stay.bed === 2 && S.sig(Wa) !== S.sig(S.cleanCase(Wb)), 'letto e archivio viaggiano nei file e nell\'unione: vale la modifica più recente');
+    var Wx = S.cleanCase({ id: 'BT-X', entries: [], stay: { bed: 12, out: false, why: 'Mario Rossi', ts: 'x', nome: 'Rossi' } });
+    ok(Wx.stay.bed === 0 && Wx.stay.ts === 0 && !/Rossi/.test(JSON.stringify(Wx)), 'valori di letto non ammessi scartati, nessun testo libero');
+    S.state().cases['BT-001'].stay = { bed: 1, out: false, ts: 5 }; S.state().cases['BT-002'].stay = { bed: 1, out: false, ts: 9 }; BT.ward.render();
+    ok(S.occupant(1) === 'BT-002' && BT.ward.bedOf('BT-001') === 0 && !!Q('#wd-loose [data-case="BT-001"]'), 'stesso letto da due dispositivi: vince il più recente, l\'altro resta visibile senza letto');
+    BT.trend.render(); document.getElementById('case-new').click();
+    ok(dlg.open && !Q('#tab-reparto').hidden && /Letto 2/.test(dlg.textContent), '«Nuovo caso» dal Trend apre l\'inserimento sul primo letto libero');
+    dlg.querySelector('[data-w="close"]').click();
+    // i file caricati restano al paziente con cui sono stati caricati
+    S.setCurrent('BT-001'); BT.showTab('cruscotto', true); document.getElementById('hd-demo').click();
+    var hasA = !!BT.hd.state.res;
+    S.setCurrent('BT-002'); BT.hd.render(); var noB = !BT.hd.state.res && !document.getElementById('hd-save');
+    S.setCurrent('BT-001'); BT.hd.render(); var backA = !!BT.hd.state.res && /BT-001/.test(S.cur().id) && !!document.getElementById('hd-save');
+    ok(hasA && noB && backA, 'monitoraggio ad alta densità: i risultati di un paziente non compaiono nell\'altro e tornano quando lo riapri');
+    var nB = S.state().cases['BT-002'].entries.length, nA = S.state().cases['BT-001'].entries.length, saveBtn = document.getElementById('hd-save');
+    S.setCurrent('BT-002'); saveBtn.click();
+    ok(S.state().cases['BT-002'].entries.length === nB && S.state().cases['BT-001'].entries.length === nA, 'salvataggio con la schermata di un altro paziente: bloccato');
+    BT.showTab('onda', true); S.setCurrent('BT-001'); BT.wave.render(); document.getElementById('wv-demo').click();
+    var wA = !!BT.wave.state.res; S.setCurrent('BT-002'); BT.wave.render(); var wB = !BT.wave.state.res;
+    ok(wA && wB, 'onda ICP: anche la forma d\'onda caricata resta al suo paziente');
+    S.deleteCase('BT-001'); S.createCase('BT-001', 'TBI'); BT.wave.render(); BT.hd.render();
+    ok(!BT.wave.state.res && !BT.hd.state.res, 'caso eliminato e ricreato con lo stesso codice: non eredita nulla');
+    S.reset(); BT.ward.render(); Q('#ward-root [data-w="view"][data-v="beds"]').click(); Q('#ward-root [data-w="sample"]').click();
+    ok(S.occupant(1) === 'ESEMPIO-SAH' && !!Q('#ward-root .bed[data-bed="1"].occ'), 'paziente simulato nel letto 1');
+    S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 4d. Alta densità: PRx, CPPopt, dose di ICP, CO2Rx (calcolo, lettura dei file, schermata)
     var X = BT.hd;
     var xs = []; for (var q = 1; q <= 10; q++) xs.push(q);
@@ -327,7 +385,8 @@
     // 5. letteratura su ogni elemento
     ok(BT.NODES.every(function (n) { return !!BT.ui.litHtml(n.id); }) && Object.keys(BT.EV).every(function (k) { return BT.blocksFor(k).length; }), 'ogni elemento della mappa e ogni parametro hanno letteratura');
     ['trend', 'ammissione', 'cruscotto', 'pvindex', 'onda', 'til'].forEach(function (tb) {
-      BT.showTab(tb, true); var btns = document.querySelectorAll('#tab-' + tb + ' [data-ev]'), empty = [];
+      BT.showTab(tb, true); if (tb === 'onda') document.getElementById('wv-demo').click();   // i pulsanti della scheda compaiono con i risultati
+      var btns = document.querySelectorAll('#tab-' + tb + ' [data-ev]'), empty = [];
       btns.forEach(function (b) { if (!BT.blocksFor(b.dataset.ev).length) empty.push(b.dataset.ev); });
       ok(btns.length > 0 && !empty.length, 'scheda ' + tb + ': ' + btns.length + ' pulsanti «i»' + (empty.length ? ', vuoti: ' + empty.join(',') : ''));
     });
@@ -391,7 +450,7 @@
     function dump() { return fetch(api + '/_dump').then(function (r) { return r.json(); }); }
     S.reset(); localStorage.removeItem('braintrack.sync.v1');
     cf.owner = 'medico'; cf.repo = 'braintrack-dati'; cf.token = 'test-token'; cf.passphrase = 'una passphrase molto lunga'; cf.sha = {}; cf.enabled = false;
-    S.createCase('SYN-1', 'TBI'); S.addEntry('ghost', '2000-01-01T08:00', { glu: 140, na: 141 }); S.addEntry('bis', '2000-01-01T10:00', { bis: 50 });
+    S.createCase('SYN-1', 'TBI'); S.addEntry('ghost', '2000-01-01T08:00', { glu: 140, na: 141 }); S.addEntry('bis', '2000-01-01T10:00', { bis: 50 }); S.setBed('SYN-1', 4);
     return BT.sync.connect().then(function () {
       ok(BT.sync.status().s === 'ok', 'sincronizzazione: collegamento riuscito (' + BT.sync.status().t + ')');
       return dump();
@@ -405,6 +464,7 @@
     }).then(function (oldSha) {
       var c = S.state().cases['SYN-1'];
       ok(c && c.entries.length === 2 && c.entries[0].v.glu === 140, 'secondo dispositivo: il caso arriva decifrato con le 2 misure');
+      ok(S.occupant(4) === 'SYN-1', 'secondo dispositivo: arriva anche il posto letto');
       // il secondo dispositivo aggiunge una misura e la invia
       S.setCurrent('SYN-1'); S.addEntry('tcd', '2000-01-02T11:00', { vs: 120, vd: 40, side: 'dx', vessel: 'ACM', vm: 67 });
       return BT.sync.syncAll().then(function () { return oldSha; });

@@ -9,7 +9,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- nodi dello schema ---------- */
 const ST={script:['Già nei tuoi script','ok'],nuovo:['Da sviluppare','new'],dati:['Dato da recuperare','warn']};
-const TABNAME={ammissione:'Ammissione',trend:'Trend',cruscotto:'Cruscotto',pvindex:'PV index'};
+const TABNAME={reparto:'Reparto',ammissione:'Ammissione',trend:'Trend',cruscotto:'Cruscotto',pvindex:'PV index'};
 const NODES=[
 /* fonti */
 {id:'ingresso',col:'src',t:`Quadro d'ingresso`,sub:`patologia · territorio · TC · scale`,st:'nuovo',tab:'ammissione',
@@ -95,9 +95,9 @@ const NODES=[
 {id:'v_ter',col:'scr',t:`Terapie`,sub:`eventi e intensità`,st:'nuovo',
  lead:`Linea del tempo delle terapie per l'ICP e punteggio TIL per giorno, affiancati a ICP e PRx.`},
 /* struttura dell'app (fuori dal grafo) */
-{id:'reparto',col:'nav',t:`Reparto`,sub:`griglia dei letti`,st:'nuovo',
- lead:`Pagina di apertura: una riga per letto con ICP, CPP, PRx, semaforo GHOST-CAP e ultimo esame. Chi ha un allarme attivo sale in cima. Serve al giro visite e al passaggio di consegne.`,
- lt:'Cosa contiene',list:[`Etichetta di gravità sotto il numero del letto`,`Ordinamento per allarmi o per numero di letto`,`Un clic apre la scheda del paziente`]},
+{id:'reparto',col:'nav',t:`Reparto`,sub:`8 posti letto e archivio`,st:'nuovo',tab:'reparto',
+ lead:`Pagina di apertura: la terapia intensiva disegnata, con 8 posti letto. Ogni letto occupato mostra codice anonimo, patologia, ultimi ICP, CPP, PRx o LAx e GCS e quanti avvisi ci sono. A monitoraggio finito il paziente si toglie dal letto e passa tra gli archiviati.`,
+ lt:'Cosa contiene',list:[`Un clic sul letto apre i dati del paziente`,`«Togli dal letto» con il motivo: il caso resta archiviato con tutti i dati`,`Pazienti archiviati: elenco, dati inseriti e ritorno a letto`]},
 {id:'dati',col:'nav',t:`Dati`,sub:`import e qualità`,st:'nuovo',
  lead:`Qui si caricano i file e si controlla che i dati siano affidabili prima di calcolare qualsiasi indice. Ogni sorgente ha il suo adattatore e ogni valore conserva il file da cui arriva.`,
  lt:'Controlli di qualità',list:[`Copertura per ora e buchi nella registrazione`,`Scarto tra gli orologi dei dispositivi`,`Artefatti marcati (tosse, aspirazioni, zero), non cancellati`,`Stato del drenaggio EVD: con drenaggio aperto l'ICP non è confrontabile`,`Livello di zero del trasduttore arterioso e posizione della testa`]},
@@ -345,9 +345,9 @@ $('#b-show').addEventListener('click',function(){
 });
 
 /* ---------- schede ---------- */
-const TABS=['mappa','ammissione','trend','cruscotto','pvindex','onda','til','letteratura','archivio'];
+const TABS=['reparto','mappa','ammissione','trend','cruscotto','pvindex','onda','til','letteratura','archivio'];
 function showTab(name,keepHash){
-  if(TABS.indexOf(name)<0)name='mappa';
+  if(TABS.indexOf(name)<0)name='reparto';
   TABS.forEach(function(t){const p=$('#tab-'+t);if(p)p.hidden=t!==name;});
   $$('.tab').forEach(function(b){b.setAttribute('aria-selected',b.dataset.tab===name);});
   if(!keepHash&&location.hash!=='#'+name)location.hash=name;
@@ -363,7 +363,7 @@ BT.NODES=NODES;BT.BY=BY;BT.lineage=lineage;BT.showTab=showTab;BT.hooks=BT.hooks|
 BT.init=function(){
 buildMap();buildSitemap();renderAmm();renderLit();updPV();updBolus();
 select('prx',false);
-showTab(location.hash.slice(1)||'mappa',true);
+showTab(location.hash.slice(1)||'reparto',true);
 if(window.ResizeObserver){new ResizeObserver(function(){drawEdges();drawPV();}).observe(document.body);}
 else{window.addEventListener('resize',function(){drawEdges();drawPV();});}
 if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){drawEdges();drawPV();});}

@@ -23,11 +23,12 @@
   <header class="top">
     <div class="brand">
       <img class="logo" src="assets/logo.png" alt="BrainTrack" width="56" height="56">
-      <div><b>Brain<i>Track</i></b><span>versione 0.6 · 01/12/2026</span></div>
+      <div><b>Brain<i>Track</i></b><span>versione 0.7 · 03/12/2026</span></div>
     </div>
     <button type="button" class="case-chip empty" id="case-chip"></button>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Sezioni">
-      <button class="tab" role="tab" data-tab="mappa" aria-selected="true">Mappa</button>
+      <button class="tab" role="tab" data-tab="reparto" aria-selected="true">Reparto</button>
+      <button class="tab" role="tab" data-tab="mappa" aria-selected="false">Mappa</button>
       <button class="tab" role="tab" data-tab="ammissione" aria-selected="false">Ammissione</button>
       <button class="tab" role="tab" data-tab="trend" aria-selected="false">Trend</button>
       <button class="tab" role="tab" data-tab="cruscotto" aria-selected="false">Cruscotto</button>
@@ -39,8 +40,26 @@
     </nav>
   </header>
 
+  <!-- REPARTO -->
+  <section class="panel" id="tab-reparto" role="tabpanel">
+    <div class="intro">
+      <p class="eyebrow">Terapia intensiva · 8 posti letto</p>
+      <h1>Il reparto</h1>
+      <p class="lead">Ogni letto è un paziente in monitoraggio, riconosciuto solo dal codice. Tocca un letto per aprire i suoi dati o per inserire un paziente; a monitoraggio finito lo togli dal letto e il caso passa tra gli archiviati, con tutto ciò che hai inserito.</p>
+    </div>
+    <div id="ward-root" style="margin-bottom:20px"></div>
+    <div class="card imp-guide" id="import-guide">
+      <p class="eyebrow">Come ottenere i file da importare</p>
+      <ul>
+        <li><b>Dati ICP e curve (Codman).</b> Dal Codman, con la chiavetta USB inserita, scegli «Download dati medi ICP» per il trend e «dati 24h curve» per la forma d'onda. Il trend si carica nel Cruscotto, le curve nella scheda Onda ICP.</li>
+        <li><b>Dati delle centraline (Margherita3).</b> Con la schermata del paziente aperta: Integrazioni di contesto (i 9 pallini in alto a destra), poi Visualizzatore Centraline, poi Scarica dati. Il file si carica nel Cruscotto insieme al trend dell'ICP: l'app sceglie da sola pressione arteriosa media invasiva, EtCO2 e temperatura vescicale, scarta i valori impossibili e allinea gli orari dei due apparecchi.</li>
+      </ul>
+      <p class="small">I file restano nel tuo browser: l'app non li invia a nessuno e le date non vengono salvate, resta solo la giornata di ricovero.</p>
+    </div>
+  </section>
+
   <!-- MAPPA -->
-  <section class="panel" id="tab-mappa" role="tabpanel">
+  <section class="panel" id="tab-mappa" role="tabpanel" hidden>
     <div class="intro">
       <p class="eyebrow">Come si muovono i dati</p>
       <h1>Dalle fonti alle schermate</h1>
@@ -52,14 +71,6 @@
       </div>
     </div>
     <div class="card start-card" id="start-card"></div>
-    <div class="card imp-guide" id="import-guide">
-      <p class="eyebrow">Come ottenere i file da importare</p>
-      <ul>
-        <li><b>Dati ICP e curve (Codman).</b> Dal Codman, con la chiavetta USB inserita, scegli «Download dati medi ICP» per il trend e «dati 24h curve» per la forma d'onda. Il trend si carica nel Cruscotto, le curve nella scheda Onda ICP.</li>
-        <li><b>Dati delle centraline (Margherita3).</b> Con la schermata del paziente aperta: Integrazioni di contesto (i 9 pallini in alto a destra), poi Visualizzatore Centraline, poi Scarica dati. Il file si carica nel Cruscotto insieme al trend dell'ICP: l'app sceglie da sola pressione arteriosa media invasiva, EtCO2 e temperatura vescicale, scarta i valori impossibili e allinea gli orari dei due apparecchi.</li>
-      </ul>
-      <p class="small">I file restano nel tuo browser: l'app non li invia a nessuno e le date non vengono salvate, resta solo la giornata di ricovero.</p>
-    </div>
     <div class="card sitemap" id="sitemap"></div>
     <div class="workbench">
       <div class="map" id="map" aria-label="Schema dei collegamenti tra fonti, calcoli e schermate"></div>
@@ -248,6 +259,7 @@
 
   <p class="foot">Strumento personale di supporto al monitoraggio del paziente neuro-rianimatorio. Non è un dispositivo medico, non è validato e non sostituisce il giudizio clinico. Le soglie sono quelle riportate dalla letteratura citata, cercata su PubMed tra il 29/11 e l'1/12/2026: dove un cut-off non è stato trovato in una fonte consultabile è indicato come tale, e le citazioni vanno comunque lette alla fonte prima di essere usate in un lavoro. Gli esempi simulati sono dichiarati come tali. I dati dei pazienti vanno inseriti già anonimizzati.</p>
 </div>
+<dialog id="wd-dlg" class="wd-dlg" aria-label="Posto letto"></dialog>
 <div id="ev-over" class="ev-over" hidden></div>
 <aside id="evdrawer" class="drawer" hidden role="dialog" aria-labelledby="ev-title"><div class="dh"><div><p class="eyebrow">Letteratura e cut-off</p><h3 id="ev-title"></h3></div><button type="button" class="btn" id="ev-close">Chiudi</button></div><div class="db" id="ev-body"></div></aside>
 
@@ -265,6 +277,7 @@
 <script src="assets/pv.js"></script>
 <script src="assets/til.js"></script>
 <script src="assets/wave.js"></script>
+<script src="assets/ward.js"></script>
 <script src="assets/main.js"></script>
 </body>
 </html>

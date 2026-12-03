@@ -467,6 +467,7 @@
 
   /* ---------- scheda nel Cruscotto ---------- */
   var st = { files: [], res: null, sum: null, start: null, thr: 22, msg: '', err: '', filter: true };
+  var own = S.perCase(st);   // file e risultati restano legati al paziente con cui sono stati caricati
   function lastDay() { var c = S.cur(); return c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1; }
   function startMin() { var h = st.start ? st.start.hm : '00:00'; return (+h.slice(0, 2)) * 60 + (+h.slice(3)); }
   function opts() { return { thr: st.thr, startMin: startMin() }; }
@@ -526,6 +527,7 @@
 
   function render() {
     var host = $('#hd-card'); if (!host) return;
+    own();
     if (/[?&]cxdemo/.test(location.search) && !st.res && !st.demoDone) { st.demoDone = true; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); return; }   // ?cxdemo: apre già calcolato con dati simulati
     var h = '<div class="cx-head"><div><p class="eyebrow">Monitoraggio ad alta densità</p><h3>ICP, pressione arteriosa, PRx o LAx, CO2Rx e dose di ICP ' + BT.evBtn('prx') + '</h3>' +
       '<p class="small" style="max-width:74ch">Carica i file dei monitor (trend ICP del Codman e, se vuoi, il file delle centraline): l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi) oppure, con un valore al minuto, LAx (finestra di 20 minuti), CPPopt (4 ore), dose di ICP per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Dal file delle centraline l\'app sceglie da sola la pressione arteriosa media invasiva, l\'EtCO2 e la temperatura vescicale, scarta i valori impossibili e allinea gli orari all\'ICP del Codman. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
@@ -577,10 +579,10 @@
 
   function bind() {
     var f = $('#hd-file'); if (f) f.onchange = function () { loadFiles(this.files); this.value = ''; };
-    var d = $('#hd-demo'); if (d) d.onclick = function () { st.err = ''; st.files = []; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); };
+    var d = $('#hd-demo'); if (d) d.onclick = function () { own(); st.err = ''; st.files = []; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); };
     var g = $('#hd-go'); if (g) g.onclick = go;
     var sv = $('#hd-save'); if (sv) sv.onclick = save;
-    var th = $('#hd-thr'); if (th) th.onchange = function () { st.thr = +this.value; st.sum = summarize(st.res, opts()); st.msg = ''; render(); };
+    var th = $('#hd-thr'); if (th) th.onchange = function () { if (own()) { render(); return; } st.thr = +this.value; st.sum = summarize(st.res, opts()); st.msg = ''; render(); };
     var host = $('#hd-card');
     host.querySelectorAll('.cx-file select').forEach(function (sel) { sel.onchange = function () { var f = st.files[+sel.closest('.cx-file').dataset.f]; (f.m3 ? f.sel : f.map)[sel.dataset.k] = +sel.value; }; });
     host.querySelectorAll('.cx-file input[data-k="off"]').forEach(function (inp) { inp.onchange = function () { var f = st.files[+inp.closest('.cx-file').dataset.f], x = inp.value.trim() === '' ? null : Math.round(Number(inp.value)); f.off = (x !== null && isFinite(x)) ? x : null; }; });
@@ -603,9 +605,11 @@
   }
   /* legge i file uno alla volta: i file delle centraline (UTF-16) sono riconosciuti dall'intestazione, gli altri come tabelle con colonne */
   function loadFiles(list) {
-    var arr = Array.prototype.slice.call(list); st.err = '';
+    var arr = Array.prototype.slice.call(list); own(); st.err = '';
+    var who = S.state().current;
     return arr.reduce(function (p, file) {
       return p.then(function () { return readBuf(file); }).then(function (buf) {
+        if (S.state().current !== who) return;   // nel frattempo è cambiato paziente
         var text = decodeBuf(buf);
         if (isM3(text)) { var m = parseM3(text); if (m.series.length) addM3(file.name, m); else st.err = file.name + ': nessun valore numerico leggibile.'; return; }
         var pr = parseText(text);
@@ -614,6 +618,7 @@
     }, Promise.resolve()).then(render);
   }
   function go() {
+    if (own()) { render(); return; }
     var dd = Math.round(Number($('#hd-day').value)), hm = $('#hd-hm').value;
     if (!(dd >= 1 && dd <= 99) || !/^\d\d:\d\d$/.test(hm)) { st.err = 'Indica giornata di ricovero (1–99) e ora di inizio.'; render(); return; }
     st.start = { d: dd, hm: hm }; st.err = ''; var ft = $('#hd-filt'); if (ft) st.filter = ft.checked;
@@ -653,6 +658,7 @@
     st.res = res; st.sum = summarize(res, opts()); st.msg = ''; st.err = ''; render();
   }
   function save() {
+    if (own()) { render(); return; }
     var s = st.sum, c = S.cur(); if (!c || !s) return;
     var t = S.mk(st.start.d, st.start.hm), saved = [], r, v;
     function rd(x, d) { var k = Math.pow(10, d); return Math.round(x * k) / k; }

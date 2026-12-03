@@ -165,7 +165,7 @@
     }).then(function () {
       var ids = S.list().filter(function (id) { return S.meta().dirty[id] || cfg.sha[id] === undefined; });
       return ids.reduce(function (p, id) { return p.then(function () { return pushOne(id); }); }, Promise.resolve());
-    }).then(function () { persist(); S.markExported = S.markExported; lastOk = new Date().toISOString(); setStatus('ok', 'Sincronizzato'); busy = false; if (BT.trend) BT.trend.render(); return true; },
+    }).then(function () { persist(); S.markExported = S.markExported; lastOk = new Date().toISOString(); setStatus('ok', 'Sincronizzato'); busy = false; if (BT.trend) BT.trend.render(); if (BT.ward) BT.ward.render(); return true; },
       function (e) { busy = false; persist(); return fail(/Failed to fetch|NetworkError/i.test(e.message) ? 'Nessuna connessione: le modifiche restano su questo dispositivo e si sincronizzano appena torna la rete.' : e.message); });
   }
   function removeRemote(id) {
@@ -235,7 +235,7 @@
   function msg(t, bad) { var m = $('#ar-msg'); if (m) { m.textContent = t; m.className = 'small ' + (bad ? 'bad' : ''); } }
   function importDone(res) {
     msg(res.ok ? 'Importati ' + res.ok + ' casi.' + (res.err.length ? ' Problemi: ' + res.err.join(' · ') : '') : (res.err.join(' · ') || 'Nessun file selezionato.'), !res.ok);
-    if (res.ok) { if (BT.trend) BT.trend.render(); renderArchivio(); }
+    if (res.ok) { if (BT.trend) BT.trend.render(); if (BT.flow) BT.flow.refresh(); renderArchivio(); }
   }
   function bindArchivio() {
     var on_ = function (id, fn) { var e = $(id); if (e) e.onclick = fn; };

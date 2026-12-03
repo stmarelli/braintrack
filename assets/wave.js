@@ -248,7 +248,9 @@
   }
 
   /* ---------- scheda ---------- */
-  var st = { files: [], parsed: null, map: { date: -1, time: -1, icp: 0 }, fs: 100, unit: 'auto', res: null, sum: null, sel: 0, part: 0, win: 0, mark: null, start: null, msg: '', err: '', busy: '' };
+  var st = { files: [], parsed: null, map: { date: -1, time: -1, icp: 0 }, fs: 100, unit: 'auto', res: null, sum: null, sel: 0, part: 0, win: 0, mark: null, start: null, msg: '', err: '' };
+  var own = S.perCase(st);   // file e risultati restano legati al paziente con cui sono stati caricati
+  var busy = '';             // messaggio di avanzamento dell'analisi in corso
   function lastDay() { var c = S.cur(); return c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1; }
   function startMin() { var h = st.start ? st.start.hm : '00:00'; return (+h.slice(0, 2)) * 60 + (+h.slice(3)); }
   function selOpts(head, sel, none) { return (none ? '<option value="-1">non presente</option>' : '') + head.map(function (h, i) { return '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join(''); }
@@ -257,6 +259,7 @@
   function stamp(offMin) { var tot = startMin() + offMin, d = st.start.d + Math.floor(tot / 1440), m = Math.floor(tot % 1440); return S.mk(d, pad(Math.floor(m / 60)) + ':' + pad(m % 60)); }
   function render() {
     var host = $('#wave-card'); if (!host) return;
+    own();
     if (/[?&]wvdemo/.test(location.search) && !st.res && !st.demoDone) { st.demoDone = true; useDemo(); return; }
     var h = '<div class="f-act"><label class="btn primary file">Carica i file dell\'onda ICP<input type="file" id="wv-file" accept=".csv,.tsv,.txt,text/csv,text/plain" multiple hidden></label><button class="btn" id="wv-demo">Prova con un\'onda simulata</button></div>' +
       '<p class="small" style="max-width:80ch">Servono file di testo con i campioni della pressione intracranica (una riga per campione), per esempio l\'export dell\'onda del Cerelink/Codman a pezzi da un\'ora: puoi sceglierne anche 24 insieme, vengono ordinati e analizzati uno alla volta (circa un secondo ciascuno). Vanno bene sia le colonne data, ora e ICP sia la sola colonna dei valori con la frequenza di campionamento. Date e ore servono solo a ordinare i file: non vengono salvate.</p>';
@@ -269,7 +272,7 @@
         '<label class="f-lab"><span class="f-name">Unità del tempo</span><select id="wv-unit"><option value="auto">automatica</option><option value="s">secondi</option><option value="ms">millisecondi</option></select></label>' +
         '<label class="f-lab"><span class="f-name">Frequenza di campionamento (Hz)</span><span class="f-in"><input type="number" id="wv-fs" min="25" max="2000" step="1" value="' + st.fs + '"><em>Hz</em></span></label></div>' +
         '<div class="f-top" style="margin-top:10px"><label class="f-lab">Giornata di ricovero dell\'inizio<input type="number" id="wv-day" min="1" max="99" value="' + (st.start ? st.start.d : lastDay()) + '"></label><label class="f-lab">Ora di inizio<input type="time" id="wv-hm" value="' + (st.start ? st.start.hm : '08:00') + '"></label></div>' +
-        '<div class="f-act"><button class="btn primary" id="wv-go"' + (st.busy ? ' disabled' : '') + '>Analizza</button><span class="small" id="wv-prog">' + esc(st.busy) + '</span></div></div>';
+        '<div class="f-act"><button class="btn primary" id="wv-go"' + (busy ? ' disabled' : '') + '>Analizza</button><span class="small" id="wv-prog">' + esc(busy) + '</span></div></div>';
     }
     if (st.res && st.sum) {
       var s = st.sum, v = verdict(s.med, s.pFus), nh = Math.ceil(st.res.span / 3600);
@@ -324,9 +327,11 @@
   function readText(file) { return new Promise(function (ok, ko) { var rd = new FileReader(); rd.onload = function () { ok(String(rd.result)); }; rd.onerror = function () { ko(new Error('lettura non riuscita')); }; rd.readAsText(file); }); }
   function tick() { return new Promise(function (ok) { setTimeout(ok, 0); }); }
   function loadFiles(list) {
-    var files = Array.prototype.slice.call(list); if (!files.length) return; st.err = ''; st.res = null;
+    var files = Array.prototype.slice.call(list); if (!files.length) return; own(); st.err = ''; st.res = null;
+    var who = S.state().current;
     files.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     return readText(files[0]).then(function (text) {
+      if (S.state().current !== who) return;   // nel frattempo è cambiato paziente
       var p = parseText(text);
       if (p.err) { st.err = p.err; st.parsed = null; st.files = []; } else {
         st.files = files; st.parsed = p; st.map = guess(p.head);
@@ -337,26 +342,30 @@
     }, function () { st.err = 'Lettura del file non riuscita.'; render(); });
   }
   async function go() {
+    if (own()) { render(); return; }
+    var who = S.state().current;
     var dd = Math.round(Number($('#wv-day').value)), hm = $('#wv-hm').value;
     if (!(dd >= 1 && dd <= 99) || !/^\d\d:\d\d$/.test(hm)) { st.err = 'Indica giornata di ricovero (1–99) e ora di inizio.'; render(); return; }
     st.start = { d: dd, hm: hm }; st.err = ''; st.fs = +$('#wv-fs').value; st.unit = $('#wv-unit').value; st.map.date = +$('#wv-date').value; st.map.time = +$('#wv-time').value; st.map.icp = +$('#wv-icp').value;
-    var parts = [], bad = 0, fs = st.fs, i;
-    for (i = 0; i < st.files.length; i++) {
-      st.busy = 'Analisi del file ' + (i + 1) + ' di ' + st.files.length + '…'; var pr = $('#wv-prog'); if (pr) pr.textContent = st.busy; var gb = $('#wv-go'); if (gb) gb.disabled = true; await tick();
+    var parts = [], bad = 0, fs = st.fs, i, files = st.files, first = st.parsed, map0 = st.map, unit = st.unit;
+    for (i = 0; i < files.length; i++) {
+      busy = 'Analisi del file ' + (i + 1) + ' di ' + files.length + '…'; var pr = $('#wv-prog'); if (pr) pr.textContent = busy; var gb = $('#wv-go'); if (gb) gb.disabled = true; await tick();
+      if (S.state().current !== who) { busy = ''; return; }   // cambiato paziente: l'analisi si interrompe
       try {
-        var p = i === 0 ? st.parsed : parseText(await readText(st.files[i]));
+        var p = i === 0 ? first : parseText(await readText(files[i]));
         if (p.err) { bad++; continue; }
-        var map = (i === 0 || p.head.length === st.parsed.head.length) ? st.map : guess(p.head), b = buildSeries(p, map, fs, st.unit), res = analyze(b.x, fs);
+        var map = (i === 0 || p.head.length === first.head.length) ? map0 : guess(p.head), b = buildSeries(p, map, fs, unit), res = analyze(b.x, fs);
         if (res.err) { bad++; continue; }
         parts.push({ startAbs: b.startAbs, res: res });
       } catch (e) { bad++; }
       await tick();
     }
-    st.busy = '';
+    busy = '';
+    if (S.state().current !== who) return;
     if (!parts.length) { st.err = 'Nessun file analizzabile: controlla la colonna dell\'ICP e la frequenza di campionamento.'; st.res = null; render(); return; }
-    finish(combine(parts, fs), bad ? bad + ' file su ' + st.files.length + ' non analizzabili e saltati.' : '');
+    finish(combine(parts, fs), bad ? bad + ' file su ' + files.length + ' non analizzabili e saltati.' : '');
   }
-  function useDemo() { st.err = ''; st.parsed = null; st.files = []; st.start = { d: lastDay(), hm: '08:00' }; var d = demo(); st.expect = d.expect; run(d.x, d.fs); }
+  function useDemo() { own(); st.err = ''; st.parsed = null; st.files = []; st.start = { d: lastDay(), hm: '08:00' }; var d = demo(); st.expect = d.expect; run(d.x, d.fs); }
   function run(x, fs) {
     var res = analyze(x, fs);
     if (res.err) { st.err = res.err; st.res = null; render(); return; }
@@ -376,11 +385,13 @@
     return v;
   }
   function save() {
+    if (own()) { render(); return; }
     var s = st.sum, c = S.cur(); if (!c || !s || !s.nOk) { st.msg = 'Nessun blocco utilizzabile da salvare.'; render(); return; }
     var t = stamp(0), r = S.validate('wave', t, summaryEntry(s, s.minutes)); if (!r.ok) { st.msg = r.err; render(); return; }
     S.addEntry('wave', t, r.v); st.msg = 'Sintesi salvata nel caso ' + c.id + '. Compare nei trend.'; render(); if (BT.trend) BT.trend.render();
   }
   function saveHourly() {
+    if (own()) { render(); return; }
     var c = S.cur(); if (!c) return; var n = 0, err = '';
     hourRows().forEach(function (r) {
       if (r.nok < 4 || err) return;

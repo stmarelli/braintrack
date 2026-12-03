@@ -22,10 +22,10 @@
 
   /* ---------- indicatore a passi, in cima alle schede ---------- */
   function stepperHtml(cur) {
-    var st = status(), steps = [['mappa', 'Caso', !!st.c], ['ammissione', 'Ammissione', st.adm], ['trend', 'Misure', st.n > 0], ['cruscotto', 'Panoramica', st.n > 0]];
+    var st = status(), steps = [['reparto', 'Caso', !!st.c], ['ammissione', 'Ammissione', st.adm], ['trend', 'Misure', st.n > 0], ['cruscotto', 'Panoramica', st.n > 0]];
     return '<ol class="stepper" aria-label="Percorso: caso, ammissione, misure, panoramica">' + steps.map(function (s, i) {
       var cls = s[0] === cur ? 'cur' : s[2] ? 'done' : 'todo', dis = !st.c && i > 0;
-      return '<li class="' + cls + '"><button type="button" ' + (dis ? 'disabled ' : '') + 'data-tab="' + s[0] + '"' + (s[0] === 'mappa' ? ' data-start="1"' : '') + '><span class="sn">' + (s[2] && s[0] !== cur ? '✓' : (i + 1)) + '</span>' + s[1] + '</button></li>';
+      return '<li class="' + cls + '"><button type="button" ' + (dis ? 'disabled ' : '') + 'data-tab="' + s[0] + '"><span class="sn">' + (s[2] && s[0] !== cur ? '✓' : (i + 1)) + '</span>' + s[1] + '</button></li>';
     }).join('') + '</ol>';
   }
 
@@ -43,7 +43,7 @@
         (c ? '<button class="btn" id="st-cancel">Annulla</button>' : '<button class="btn" id="st-sample">Provare con un caso simulato</button><label class="btn file">Importa un backup<input type="file" id="st-imp" accept=".json,application/json,text/plain" multiple hidden></label>') +
         '<span class="f-msg bad" id="st-msg" role="status">' + esc(startMsg) + '</span></div>';
     }
-    var opts = S.list().map(function (id) { return '<option value="' + id + '"' + (id === c.id ? ' selected' : '') + '>' + id + (S.state().cases[id].sample ? ' (esempio)' : '') + '</option>'; }).join('');
+    var opts = S.list().map(function (id) { return '<option value="' + id + '"' + (id === c.id ? ' selected' : '') + '>' + id + (BT.ward.where(id) ? ' · ' + BT.ward.where(id).toLowerCase() : '') + (S.state().cases[id].sample ? ' (esempio)' : '') + '</option>'; }).join('');
     var tg = BT.adm ? BT.adm.tags(c) : [PN[c.pathology]];
     var kinds = [['ghost', 'GHOST-CAP'], ['gcs', 'GCS e pupille'], ['bis', 'BIS'], ['tcd', 'Doppler']];
     return '<div class="start-head"><div><p class="eyebrow">Caso in uso' + (c.sample ? ' · esempio simulato' : '') + '</p><h2>' + c.id + '</h2><div class="tags" style="margin-top:6px">' + tg.map(function (x) { return '<span class="tag sev">' + x + '</span>'; }).join('') + '</div></div>' +
@@ -57,9 +57,9 @@
   function chip() {
     var el = $('#case-chip'); if (!el) return;
     var c = S.cur();
-    el.innerHTML = c ? '<span class="cc-l">Caso</span> <b>' + c.id + '</b>' : '＋ Nuovo caso';
+    el.innerHTML = c ? '<span class="cc-l">' + (BT.ward.where(c.id) || 'Caso') + '</span> <b>' + c.id + '</b>' : '＋ Nuovo caso';
     el.className = 'case-chip' + (c ? '' : ' empty');
-    el.title = c ? 'Cambia caso o creane uno nuovo' : 'Crea il primo caso';
+    el.title = c ? 'Torna al reparto per cambiare paziente' : 'Inserisci il primo paziente';
   }
   function bindStart() {
     var on = function (id, fn) { var e = $(id); if (e) e.onclick = fn; };
@@ -82,12 +82,12 @@
     $$('.flow-host').forEach(function (h) { h.innerHTML = stepperHtml(h.dataset.cur); });
     chip();
   }
-  /* il pulsante in intestazione porta al riquadro di creazione */
+  /* il pulsante in intestazione porta al reparto; senza casi apre subito l'inserimento */
   document.addEventListener('click', function (e) {
-    if (e.target.closest('#case-chip')) { if (!S.cur()) newOpen = true; BT.showTab('mappa'); refresh(); var sc = $('#start-card'); if (sc) sc.scrollIntoView({ block: 'start', behavior: 'smooth' }); var i = $('#st-id'); if (i && !S.cur()) i.select(); return; }
+    if (e.target.closest('#case-chip')) { if (S.cur()) BT.showTab('reparto'); else BT.ward.openNew(); return; }
     var d = e.target.closest('[data-kind]'); if (d && d.dataset.tab === 'trend' && BT.trend) BT.trend.setKind(d.dataset.kind);
   }, true);
   S.onChange(refresh);
-  BT.flow = { refresh: refresh, nextId: nextId, status: status, openNew: function () { newOpen = true; BT.showTab('mappa'); refresh(); var sc = $('#start-card'); if (sc) sc.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+  BT.flow = { refresh: refresh, nextId: nextId, status: status, PATHS: PATHS };
   BT.hooks = BT.hooks || {}; BT.hooks.mappa = refresh;
 })();

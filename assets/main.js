@@ -5,7 +5,7 @@
   BT.hooks.trend = function () { if (BT.trend) BT.trend.render(); };
   var prevC = BT.hooks.cruscotto;
   BT.hooks.cruscotto = function () { if (BT.trend) BT.trend.overview(); if (prevC) prevC(); };
-  if (/[?&]demo/.test(location.search) && !BT.store.cur()) BT.store.makeSample();   // link «?demo»: apre con il caso simulato
+  if (/[?&]demo/.test(location.search) && !BT.store.cur()) BT.store.setBed(BT.store.makeSample(), 1);   // link «?demo»: apre con il caso simulato nel letto 1
   BT.initTrend();
   BT.initArchivio();
   var sig = document.getElementById('op-sigla'); if (sig) { sig.value = BT.store.meta().operator || ''; sig.oninput = function () { BT.store.setOperator(this.value); }; }

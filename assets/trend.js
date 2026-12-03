@@ -10,7 +10,9 @@
   function nf(v, d) { if (v === undefined || v === null || isNaN(v)) return '–'; var s = (d === undefined ? String(Math.round(v * 100) / 100) : Number(v).toFixed(d)); return s.replace('.', ',').replace('-', '−'); }
   function pad(n) { return String(n).padStart(2, '0'); }
   function nowHM() { var d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
-  function refT() { var c = S.cur(); if (!c || !c.entries.length) return S.BASE; return Math.max.apply(null, c.entries.map(function (e) { return S.parseT(e.t); })); }
+  var focus = null, shown = null;   // focus: caso su cui calcolare gli avvisi (il reparto valuta anche i casi non selezionati)
+  function curCase() { return focus || S.cur(); }
+  function refT() { var c = curCase(); if (!c || !c.entries.length) return S.BASE; return Math.max.apply(null, c.entries.map(function (e) { return S.parseT(e.t); })); }
   function defDay() { var c = S.cur(); return c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1; }
   function ago(ms) {   // rispetto all'ultima misura inserita nel caso
     var m = Math.round(ms / 60000);
@@ -97,7 +99,7 @@
   };
 
   /* ---------- selezione dati ---------- */
-  function entries(k) { var c = S.cur(); return c ? c.entries.filter(function (e) { return e.k === k; }) : []; }
+  function entries(k) { var c = curCase(); return c ? c.entries.filter(function (e) { return e.k === k; }) : []; }
   function seriesPts(kindName, s, filter) {
     return entries(kindName).filter(function (e) { return !filter || filter(e); }).map(function (e) { return { t: S.parseT(e.t), v: s.f(e), e: e }; }).filter(function (p) { return p.v !== null && p.v !== undefined && isFinite(p.v); });
   }
@@ -247,8 +249,9 @@
 
 
   /* ---------- «da guardare oggi»: regole con soglie e fonti dalla letteratura (nessuna decisione automatica) ---------- */
-  function alerts() {
-    var out = [], c = S.cur(); if (!c || !c.entries.length) return out;
+  function alerts(k) { focus = k || null; try { return rules(); } finally { focus = null; } }
+  function rules() {
+    var out = [], c = curCase(); if (!c || !c.entries.length) return out;
     function add(sev, txt, refs, evk) { out.push({ sev: sev, txt: txt, refs: refs, ev: evk }); }
     function g(k) { return lastOf('ghost', function (v) { return v[k]; }); }
     var cp = lastOf('ghost', function (v) { return cpp(v); }), mp = g('map'), glu = g('glu'), hb = g('hb'), na = g('na'), tp = g('temp'), pc = g('paco2'), sp = g('spo2');
@@ -301,9 +304,10 @@
       head.innerHTML = '<div><p class="eyebrow">Caso</p><h2>' + (c ? c.id : 'nessun caso selezionato') + '</h2></div><p class="small">Inserisci le prime misure nella scheda Trend e il quadro d\'ingresso nella scheda Ammissione: qui compariranno i valori, ciò che richiede attenzione e le scale.</p>';
       al.innerHTML = ''; var o = $('#ov-tiles'); if (o) o.innerHTML = ''; return;
     }
-    var tg = BT.adm ? BT.adm.tags(c) : [];
-    head.innerHTML = '<div><p class="eyebrow">Caso ' + (c.sample ? '· esempio simulato' : '') + '</p><h2>' + c.id + '</h2></div><div class="tags">' +
-      tg.map(function (x) { return '<span class="tag sev">' + x + '</span>'; }).join('') + '<span class="tag">ultima misura ' + fmtT(refT()) + '</span><span class="tag">' + c.entries.length + ' misure</span></div>';
+    var tg = BT.adm ? BT.adm.tags(c) : [], wh = BT.ward.where(c.id);
+    head.innerHTML = '<div><p class="eyebrow">' + (wh || 'Caso') + (c.sample ? ' · esempio simulato' : '') + '</p><h2>' + c.id + '</h2></div><div class="tags">' +
+      tg.map(function (x) { return '<span class="tag sev">' + x + '</span>'; }).join('') + '<span class="tag">ultima misura ' + fmtT(refT()) + '</span><span class="tag">' + c.entries.length + ' misure</span></div>' +
+      (BT.ward.bedOf(c.id) ? '<button type="button" class="btn" data-w="out" data-id="' + c.id + '">Togli dal letto</button>' : '');
     var L = alerts();
     al.innerHTML = '<h3>Da guardare ' + ev('design:fresh') + '</h3>' + (L.length ? '<ul class="alerts">' + L.map(function (a) {
       return '<li class="al-' + a.sev + '"><span class="pill ' + (a.sev === 'info' ? 'new' : a.sev) + '">' + ({ crit: 'Attenzione', warn: 'Controllare', info: 'Nota' })[a.sev] + '</span><span class="al-t">' + a.txt + '</span><span class="lr">' + a.refs.map(BT.ui.refA).join('') + ev(a.ev) + '</span></li>';
@@ -411,7 +415,7 @@
   var PATHS = { TBI: 'Trauma cranico', SAH: 'Emorragia subaracnoidea', ICH: 'Emorragia intracerebrale', ISC: 'Ictus ischemico', ALT: 'Altro' };
   function renderBar() {
     var c = S.cur(), list = S.list();
-    $('#case-sel').innerHTML = list.length ? list.map(function (id) { return '<option value="' + id + '"' + (c && c.id === id ? ' selected' : '') + '>' + id + (S.state().cases[id].sample ? ' (esempio simulato)' : '') + '</option>'; }).join('') : '<option value="">nessun caso</option>';
+    $('#case-sel').innerHTML = list.length ? list.map(function (id) { return '<option value="' + id + '"' + (c && c.id === id ? ' selected' : '') + '>' + id + (BT.ward.where(id) ? ' · ' + BT.ward.where(id).toLowerCase() : '') + (S.state().cases[id].sample ? ' (esempio simulato)' : '') + '</option>'; }).join('') : '<option value="">nessun caso</option>';
     $('#case-meta').innerHTML = c ? PATHS[c.pathology] + ' · ' + c.entries.length + ' misure' + (c.sample ? ' · <span class="pill warn">Dati simulati</span>' : '') : 'Nessun caso: creane uno o carica l\'esempio.';
     $('#case-del').textContent = delArmed ? 'Conferma eliminazione' : 'Elimina caso';
     $('#case-del').className = 'btn' + (delArmed ? ' danger' : '');
@@ -429,7 +433,7 @@
 
   function bind() {
     $('#case-sel').onchange = function () { S.setCurrent(this.value); delArmed = false; editing = null; renderAll(); };
-    $('#case-new').onclick = function () { BT.flow.openNew(); };
+    $('#case-new').onclick = function () { BT.ward.openNew(); };
     $('#case-sample').onclick = function () { S.makeSample(); barMsg('Caricato un caso simulato: serve solo a vedere come funziona.'); renderAll(); };
     $('#case-del').onclick = function () {
       if (!delArmed) { delArmed = true; renderBar(); setTimeout(function () { delArmed = false; renderBar(); }, 4000); return; }
@@ -452,7 +456,7 @@
     if (window.ResizeObserver) new ResizeObserver(function () { if ($('#tab-trend') && !$('#tab-trend').hidden) drawAll(); }).observe($('#tab-trend'));
   }
 
-  function renderAll() { renderBar(); renderTiles(); renderOverview(); renderForm(); buildCharts(); renderRegistry(); $('#tr-empty').hidden = !!(S.cur() && S.cur().entries.length); }
+  function renderAll() { if (shown !== S.state().current) { shown = S.state().current; editing = null; delArmed = false; } renderBar(); renderTiles(); renderOverview(); renderForm(); buildCharts(); renderRegistry(); $('#tr-empty').hidden = !!(S.cur() && S.cur().entries.length); }
   BT.trend = { setKind: function (k) { if (FORMS[k]) { kind = k; editing = null; if (S.cur()) renderForm(); } }, alerts: alerts, overview: renderOverview, render: renderAll, redraw: drawAll, gcsTotal: gcsTotal, gcsP: gcsP, cpp: cpp, pi: pi, lrPoints: lrPoints, panels: PANELS };
   BT.initTrend = function () {
     bind(); renderAll();

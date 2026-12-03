@@ -483,3 +483,63 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .til-lv h4{margin:0 0 4px;font:600 13px var(--f-body)}
 .til-l1{border-color:var(--ok)}.til-l2{border-color:var(--warn)}.til-l3{border-color:#E39A4A}.til-l4{border-color:var(--crit)}
 .til-chart svg,#til-chart-c svg{display:block;width:100%;height:auto}
+
+/* reparto: terapia intensiva stilizzata con 8 posti letto */
+.wd-top{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.wd-note{margin:0 0 10px}
+.wd-room{display:flex;flex-direction:column;gap:12px;padding:14px;border:3px solid var(--line-2);border-radius:20px;background-color:var(--surface-2);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:28px 28px}
+.wd-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.wd-station{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0;border-block:1px dashed var(--line-2)}
+.wd-station svg{width:min(300px,80%);height:auto}
+.bed{display:flex;flex-direction:column;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+.bed.free{border:1.5px dashed var(--line-2);box-shadow:none}
+.bed.sev-crit{border-color:var(--crit);box-shadow:0 0 0 1px var(--crit)}
+.bed.sev-warn{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn)}
+.bed-art{display:block;width:100%;border:0;padding:0;background:var(--accent-soft);cursor:pointer}
+.bed.free .bed-art{background:transparent}
+.bed-art svg{display:block;width:100%;height:auto}
+.bed-info{display:flex;flex-direction:column;gap:8px;padding:11px 12px 13px;flex:1}
+.bed-n{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font:600 11.5px/1 var(--f-body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.bed-n .pill{text-transform:none;letter-spacing:0}
+.bed-info h3{margin:0;font:500 19px/1.2 var(--f-mono)}
+.bed-info h3 small{font:500 11.5px/1 var(--f-body);color:var(--muted)}
+.bed-info .tag{font-size:11.5px;padding:5px 7px}
+.bed-v{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0}
+.bed-v div{background:var(--surface-2);border-radius:8px;padding:5px 4px;text-align:center}
+.bed-v dt{font-size:10.5px;color:var(--muted)}
+.bed-v dd{margin:0;font:500 14.5px/1.3 var(--f-mono)}
+.bed-info .f-act{margin-top:auto;gap:8px}
+.bed-info .btn{padding:7px 12px;font-size:13px}
+.w-floor{fill:var(--line);opacity:.6}
+.w-rail{fill:var(--line-2)}
+.w-rail-l{stroke:var(--line-2);stroke-width:3}
+.w-mon{fill:#0F1B2E;stroke:var(--line-2);stroke-width:2}
+.w-mon.ok{stroke:var(--ok);stroke-width:3}.w-mon.warn{stroke:var(--warn);stroke-width:3}.w-mon.crit{stroke:var(--crit);stroke-width:3}
+.w-ecg,.w-abp,.w-icp{fill:none;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
+.w-ecg{stroke:#53C2A6}.w-abp{stroke:#E9857F}.w-icp{stroke:#6C9FE6}
+.w-led{fill:#5E6E84}
+.w-pole{fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round}
+.w-pole rect{fill:var(--surface);stroke-width:1.4}
+.w-frame{fill:var(--line-2);stroke:var(--line-2);stroke-width:2.5}
+.w-mat{fill:var(--surface);stroke:var(--muted);stroke-width:1.2;stroke-linejoin:round}
+.w-pil{fill:var(--accent-soft);stroke:var(--line-2)}
+.w-side{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linecap:round}
+.w-iv{fill:none;stroke:var(--accent);stroke-width:1;opacity:.8}
+.w-head{fill:#D3B6A2}
+.w-blk{fill:var(--accent);opacity:.6}
+.w-cath{fill:none;stroke:#6C9FE6;stroke-width:1.6;stroke-linecap:round}
+.w-bolt{fill:#6C9FE6}
+.w-fold{fill:var(--line-2)}
+.w-plus-b{fill:var(--surface);stroke:var(--accent);stroke-width:1.5}
+.w-plus{stroke:var(--accent);stroke-width:2.4;stroke-linecap:round}
+.wd-dlg{width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;border:1px solid var(--line-2);border-radius:16px;padding:22px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.wd-dlg::backdrop{background:rgba(8,14,26,.55)}
+.wd-dlg h3{margin:6px 0 12px;font-size:21px}
+.wd-dlg .f-lab,.wd-dlg .path-pick{margin-bottom:8px}
+.wd-dlg p.small{margin-bottom:12px}
+.wd-or{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.wd-or .f-lab{flex:1;min-width:200px;margin:0}
+.wd-beds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
+@media (max-width:1000px){.wd-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.wd-row{grid-template-columns:minmax(0,1fr)}.wd-room{padding:8px;gap:8px}.wd-row{gap:8px}.wd-beds{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bed{display:grid;grid-template-columns:30% minmax(0,1fr)}.bed-art{display:flex;align-items:center}.bed-info{padding:10px}.bed-v dd{font-size:13px}}
