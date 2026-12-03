@@ -310,6 +310,16 @@
     S.addEntry('hd', S.mk(3, '08:00'), { pcti: 20, dose: 2, thr: 22, icp: 18, dur: 600 }); S.addEntry('ghost', S.mk(4, '08:00'), { icp: 15 });
     BT.showTab('cruscotto', true);
     ok(document.querySelectorAll('#til-card tbody tr').length === 2 && document.querySelectorAll('#til-chart-c svg rect').length >= 2 && document.querySelectorAll('#til-chart-c svg circle').length === 2 && /18,0/.test(document.getElementById('til-card').textContent), 'Cruscotto: ICP per giornata (sintesi salvata e valore puntuale) accanto al TIL Basic');
+    // TIL per giornata sotto la dose di ICP nel grafico ad alta densità: registrazione di 48 h da G3 alle 12:00, ICP 25 solo nelle prime 6 h di G4
+    var HT = BT.hd.state, ti = { t: [], v: [] }; for (q = 0; q < 2880; q++) { ti.t.push(q); ti.v.push(q >= 720 && q < 1080 ? 25 : 12); }
+    BT.hd.render(); HT.files = []; HT.start = { d: 3, hm: '12:00' }; BT.hd.run({ icp: ti });
+    var tg = function () { return document.querySelectorAll('#hd-ts g.hd-til'); }, tv = function () { return Array.prototype.map.call(tg(), function (g) { var a = g.querySelector('.hd-til-v'), b = g.querySelector('.hd-til-p'); return g.dataset.day + ':' + (a ? a.textContent : '') + ':' + (b ? b.textContent.split(' ')[0] : ''); }).join('|'); };
+    ok(tv() === '3:TIL 2:0%|4:TIL 4:25%|5:TIL –:0%', 'sotto la dose: TIL di ogni giornata dalla scheda TIL e % del tempo con ICP sopra soglia nella stessa giornata (' + tv() + ')');
+    var t4 = tg()[1].querySelector('title').textContent, t3 = tg()[0].querySelector('title').textContent;
+    ok(/TIL Basic 4/.test(t4) && /nel 25%/.test(t4) && /18,0 mmHg·h/.test(t4) && !/parziale/.test(t4) && /parziale \(12 h/.test(t3) && !!document.querySelector('#hd-card [data-tab="til"]'), 'descrizione di ogni giornata con dose, giornate parziali segnalate e collegamento alla scheda TIL (' + t4 + ')');
+    S.addEntry('til', S.mk(5, '12:00'), { tilb: 1, tilm: 1 }); BT.showTab('til', true); BT.showTab('cruscotto', true);
+    ok(/5:TIL 1:/.test(tv()) && !document.querySelector('#hd-card input[data-bit]'), 'un TIL inserito nella sua scheda compare nel grafico; nel Cruscotto si legge soltanto');
+    HT.files = []; HT.res = null; HT.sum = null; HT.start = null; BT.hd.render();
     // onda ICP: lettura, analisi su onda simulata con rapporti noti, marcatori manuali
     var W2 = BT.wave, wtxt = 'Time,ICP\n'; for (q = 0; q < 300; q++) wtxt += (q * 0.01).toFixed(2) + ',' + (10 + (q % 7)) + '\n';
     var wp = W2.parseText(wtxt), wg = W2.guess(wp.head), wb = W2.buildSeries(wp, wg, null, 'auto');

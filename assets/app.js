@@ -76,7 +76,7 @@ const NODES=[
  lt:'Da dove arrivano i dati',list:[`Glicemia, emoglobina, sodio: emogas e laboratorio`,`Ossigenazione: SpO2 e PaO2`,`Temperatura: monitor`,`Comfort: RASS e dolore, più sedazione e analgesia dalle terapie`,`Pressione arteriosa: MAP e CPP`,`CO2: PaCO2 e gradiente EtCO2-PaCO2`],
  note:`GHOST-CAP è un acronimo mnemonico (editoriale di Taccone e coll., 2020), non uno studio con soglie validate. Nell'app gli intervalli sono modificabili e si fissano con il protocollo del reparto.`},
 {id:'til',col:'calc',t:`Intensità delle terapie`,sub:`TIL`,st:'nuovo',
- lead:`Dalle estrazioni Excel si ricostruiscono gli eventi per ora e un punteggio di intensità (Therapy Intensity Level). Serve a leggere ICP e terapia insieme: un ICP buono con terapia massimale non descrive un paziente stabile.`},
+ lead:`Dalle estrazioni Excel si ricostruiscono gli eventi per ora e un punteggio di intensità (Therapy Intensity Level). Serve a leggere ICP e terapia insieme: un ICP buono con terapia massimale non descrive un paziente stabile. Nel Cruscotto il TIL di ogni giornata compare sotto la dose di ICP, sullo stesso asse del tempo.`},
 /* schermate */
 {id:'v_amm',col:'scr',t:`Ammissione`,sub:`scheda unica per patologia`,st:'nuovo',tab:'ammissione',
  lead:`Il quadro iniziale: dati comuni più i campi della patologia scelta. In alto resta un'etichetta di gravità, per esempio «TBI · Marshall III · GCS territorio 6».`},

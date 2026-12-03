@@ -137,5 +137,5 @@
   var pc = BT.hooks.cruscotto, pt = BT.hooks.til;
   BT.hooks.cruscotto = function () { if (pc) pc(); renderCard(); };
   BT.hooks.til = function () { if (pt) pt(); cur.day = null; renderPage(); };
-  BT.til = { ITEMS: ITEMS, tilb: tilb, render: render, icpByDay: icpByDay, state: cur };
+  BT.til = { ITEMS: ITEMS, LV: LV, COL: COL, dayEntry: dayEntry, tilb: tilb, render: render, icpByDay: icpByDay, state: cur };
 })();

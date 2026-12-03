@@ -2,6 +2,8 @@
 
 Il TIL Basic (0–4) è il livello massimo tra i sotto-item di terapia anti-ICP somministrati nella giornata; vale 0 se non ce n'è nessuno. L'app lo calcola spuntando i sotto-item nella scheda **TIL** e salva una voce al giorno (giornata di ricovero), senza date né testo libero. Nel Cruscotto l'ICP di ogni giornata si legge accanto al TIL.
 
+Nel Cruscotto il TIL si legge soltanto: nel grafico ad alta densità una striscia sotto la dose di ICP mostra, per ogni giornata coperta dalla registrazione, il TIL Basic e la percentuale di tempo con ICP sopra la soglia scelta nella stessa giornata (dose del giorno e giornate parziali nella descrizione di ogni casella). Le giornate si allineano con quella indicata come inizio della registrazione.
+
 Sotto-item e livelli sono quelli della Tabella 1 di [Bhattacharyay 2024](https://pubmed.ncbi.nlm.nih.gov/37795563/) (J Neurotrauma 41:887–909, ad accesso aperto), a sua volta tratta dai Common Data Elements 2011.
 
 | Livello | Sotto-item |

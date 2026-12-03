@@ -677,7 +677,7 @@
     own();
     if (/[?&]cxdemo/.test(location.search) && !st.res && !st.demoDone) { st.demoDone = true; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); return; }   // ?cxdemo: apre già calcolato con dati simulati
     var h = '<div class="cx-head"><div><p class="eyebrow">Monitoraggio ad alta densità</p><h3>ICP, pressione arteriosa, PRx o LAx, CO2Rx e dose di ICP ' + BT.evBtn('prx') + '</h3>' +
-      '<p class="small" style="max-width:74ch">Carica i file dei monitor (trend ICP del Codman e, se vuoi, il file delle centraline): l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi) oppure, con un valore al minuto, LAx (finestra di 20 minuti), CPPopt (pesato su più finestre; con il PRx anche sulle sole ultime 4 ore), CPP al massimo CO2Rx, dose di ICP per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Dal file delle centraline l\'app sceglie da sola la pressione arteriosa media invasiva, l\'EtCO2 e la temperatura vescicale, scarta i valori impossibili e allinea gli orari all\'ICP del Codman. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
+      '<p class="small" style="max-width:74ch">Carica i file dei monitor (trend ICP del Codman e, se vuoi, il file delle centraline): l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi) oppure, con un valore al minuto, LAx (finestra di 20 minuti), CPPopt (pesato su più finestre; con il PRx anche sulle sole ultime 4 ore), CPP al massimo CO2Rx, dose di ICP (con sotto il TIL di ogni giornata) per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Dal file delle centraline l\'app sceglie da sola la pressione arteriosa media invasiva, l\'EtCO2 e la temperatura vescicale, scarta i valori impossibili e allinea gli orari all\'ICP del Codman. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
     h += '<div class="f-act"><label class="btn primary file">Carica file ICP / pressione / EtCO2<input type="file" id="hd-file" accept=".csv,.tsv,.txt,text/csv,text/plain" multiple hidden></label><button class="btn" id="hd-demo">Prova con dati simulati</button></div>' +
       '<p class="small">Si possono caricare più file (per esempio ICP da Cerelink e pressione arteriosa dal monitor). Il PRx richiede medie a 10 secondi o più fitte; il file delle centraline ha un valore al minuto, quindi con quello l\'app usa il LAx al posto del PRx, con soglie non validate e un potere discriminante inferiore: i limiti compaiono nei risultati. Le date presenti nei file servono solo a ordinare i dati: non vengono salvate, resta la giornata di ricovero.</p>';
     if (st.err) h += '<p class="f-msg bad">' + esc(st.err) + '</p>';
@@ -704,6 +704,7 @@
       if (r.ix === 'lax') h += laxLimits();
       h += '<div class="f-act" style="margin:6px 0 2px"><label class="f-lab" style="flex-direction:row;gap:8px;align-items:center">Soglia di ICP per la dose <select id="hd-thr">' + THRS.map(function (x) { return '<option' + (x === st.thr ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select> mmHg ' + BT.evBtn('dose') + '</label></div>' +
         '<div class="cx-charts"><div id="hd-ts"></div><p class="tp-t" id="hd-ro" style="min-height:20px"></p>' + legend() + '</div>' +
+        '<p class="small">Il TIL si inserisce nella <button type="button" class="lnk" data-tab="til">scheda TIL</button> ' + BT.evBtn('til') + ' e qui è solo mostrato, giornata per giornata: le giornate si allineano con quella indicata come inizio della registrazione.</p>' +
         '<p class="small">' + (r.ix === 'lax' ? 'LAx: valori più alti indicano un ICP che segue di più la pressione, ma per il LAx non ci sono soglie validate (la fascia e la riga a 0,25 sono quelle del PRx, solo per confronto)' : 'PRx: sopra 0,25 l\'autoregolazione è alterata, quindi peggio verso l\'alto') + '. CO2Rx: sopra 0,25–0,28 la reattività alla CO2 è conservata, quindi meglio verso l\'alto. La fascia tra 0,05 e 0,25 è la zona intermedia del PRx. Se in una finestra due segnali hanno solo andamenti lenti e quasi lineari, la correlazione può risultare alta per coincidenza: guarda sempre il grafico.</p>';
       h += '<div class="hd-heats">';
       if (r.hasRx && s.cx) h += heatBlock('hd-heat-c', 'Mappa ICP × EtCO2 · CO2Rx', 'co2rx', 'Ogni cella è la mediana del CO2Rx nei minuti con quei valori di ICP ed EtCO2 (celle da almeno 10 minuti). Linee tratteggiate: ICP 20 mmHg ed EtCO2 30 e 40 mmHg, come nelle zone dell\'articolo.');
@@ -862,6 +863,17 @@
   }
   function ticks(lo, hi, step) { var o = []; for (var v = lo; v <= hi + 1e-9; v += step) o.push(v); return o; }
   function tl(v, d) { return nf(v, d).replace(/,0+$/, '').replace(/(,\d)0$/, '$1'); }
+  /* giornate coperte dalla registrazione, con il TIL del caso (inserito nella scheda TIL, qui solo mostrato) e il carico di ICP della stessa giornata */
+  function tilDays() {
+    var res = st.res, out = [], m0 = startMin(), d0 = st.start ? st.start.d : 1, k;
+    for (k = 0; k * 1440 - m0 < res.n; k++) {
+      var i0 = Math.max(0, k * 1440 - m0), i1 = Math.min(res.n, (k + 1) * 1440 - m0), nv = 0, na = 0, dose = 0;
+      st.sum.blocks.forEach(function (b) { if (b.i0 >= i0 && b.i0 < i1) { nv += b.nv; na += b.na; dose += b.dose; } });   // i blocchi di 6 ore non scavalcano la mezzanotte
+      var e = S.cur() ? BT.til.dayEntry(d0 + k) : null;
+      out.push({ d: d0 + k, i0: i0, i1: i1, nv: nv, pct: nv ? 100 * na / nv : NaN, dose: dose, til: e ? e.v.tilb : null, part: nv < 0.8 * 1440 });
+    }
+    return out;
+  }
   /* grafico complessivo: pannelli impilati con lo stesso asse del tempo e un'unica lettura al passaggio del mouse */
   function drawTS() {
     var host = $('#hd-ts'); if (!host || !st.res) return;
@@ -872,20 +884,34 @@
     if (res.hasPrx || res.hasRx) P.push({ t: (res.hasPrx ? ixn() : '') + (res.hasPrx && res.hasRx ? ' e ' : '') + (res.hasRx ? 'CO2Rx' : '') + (res.ix === 'lax' ? ' · tratteggio = soglia 0,25 del PRx, solo per confronto' : ' · fascia = PRx 0,05–0,25'), ln: (res.hasPrx ? [{ a: res.prxS, c: 'var(--s-prx)', w: 1.5 }] : []).concat(res.hasRx ? [{ a: res.rx, c: 'var(--warn)', w: 1.5 }] : []), lo: -1, hi: 1, tk: [-1, -0.5, 0, 0.5, 1], h: 140, band: res.hasPrx ? (res.ix === 'lax' ? null : [0.05, 0.25]) : [TH, TH2], bk: res.hasPrx ? 'bd-warn' : 'bd-gray', hl: [{ y: 0.25, k: 'crit' }, { y: 0, k: 'ok0' }] });
     if (res.hasRx) P.push({ t: 'EtCO2 · mmHg · fascia verde 30–40', ln: [{ a: res.co2, c: 'var(--accent)', w: 1.4 }], lo: 20, hi: 50, tk: [20, 30, 40, 50], h: 80, band: [30, 40], bk: 'bd-ok' });
     if (res.hasTemp && sum.tempH) P.push({ t: 'Temperatura · °C · media oraria · tratteggio = 38,0', steps: sum.tempH, lo: 34, hi: 41, tk: [34, 36, 38, 40], h: 80, band: [36, 38], bk: 'bd-ok', hl: [{ y: 38, k: 'warn' }] });
-    var mxd = 0; sum.blocks.forEach(function (b) { mxd = Math.max(mxd, b.dose); }); var dtop = mxd <= 5 ? 5 : mxd <= 10 ? 10 : Math.ceil(mxd / 10) * 10;
+    var mxd = 0; sum.blocks.forEach(function (b) { mxd = Math.max(mxd, b.dose); }); var dtop = mxd <= 3.5 ? 5 : mxd <= 7 ? 10 : Math.ceil(mxd * 1.35 / 10) * 10;   // spazio sopra le barre per le percentuali
     P.push({ dose: true, t: 'Dose di ICP per blocco di 6 h (area sopra ' + sum.thr + ' mmHg, mmHg·h) · etichetta = % del tempo sopra soglia · grigio = blocco incompleto', lo: 0, hi: dtop, tk: ticks(0, dtop, dtop > 20 ? 10 : dtop / 5), h: 110 });
+    P.push({ til: true, t: 'TIL per giornata · sotto: % di tempo ICP > ' + sum.thr, lo: 0, hi: 1, tk: [], h: 62 });
+    var days = tilDays();
     var y = 6; P.forEach(function (p) { p.y0 = y; y += p.h + 18; });
     var H = y + 12, sx = function (i) { return L + (W - L - R) * i / Math.max(1, n - 1); };
-    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ICP, pressione arteriosa, PRx, CO2Rx e dose di ICP nel tempo">';
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ICP, pressione arteriosa, PRx, CO2Rx, dose di ICP e TIL nel tempo">';
     var step = n > 3 * 1440 ? 1440 : n > 1440 ? 720 : n > 12 * 60 ? 180 : n > 5 * 60 ? 120 : 60;
-    for (var m = 0; m <= n; m += step) s += '<line class="g-grid" x1="' + sx(m).toFixed(1) + '" x2="' + sx(m).toFixed(1) + '" y1="6" y2="' + (H - 16) + '"/><text class="g-txt" x="' + sx(m).toFixed(1) + '" y="' + (H - 3) + '" text-anchor="' + (sx(m) > W - 34 ? 'end' : 'middle') + '">' + xlab(m) + '</text>';
+    for (var m = 0, shown = -99; m <= n; m += step) {
+      s += '<line class="g-grid" x1="' + sx(m).toFixed(1) + '" x2="' + sx(m).toFixed(1) + '" y1="6" y2="' + (H - 16) + '"/>';
+      if (sx(m) - shown >= 66) { shown = sx(m); s += '<text class="g-txt" x="' + sx(m).toFixed(1) + '" y="' + (H - 3) + '" text-anchor="' + (sx(m) > W - 34 ? 'end' : 'middle') + '">' + xlab(m) + '</text>'; }   // niente etichette sovrapposte sugli schermi stretti
+    }
     P.forEach(function (p) {
       var sy = function (v) { return p.y0 + p.h * (1 - (v - p.lo) / (p.hi - p.lo)); };
       if (p.band) s += '<rect class="bd ' + p.bk + '" x="' + L + '" y="' + sy(p.band[1]).toFixed(1) + '" width="' + (W - L - R) + '" height="' + (sy(p.band[0]) - sy(p.band[1])).toFixed(1) + '"/>';
       p.tk.forEach(function (v) { var yy = sy(v).toFixed(1); s += '<line class="g-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="g-txt" x="' + (L - 6) + '" y="' + (+yy + 3.5) + '" text-anchor="end">' + tl(v, p.lo < 0 ? 1 : (p.tk[1] - p.tk[0] < 1 ? 1 : 0)) + '</text>'; });
       (p.hl || []).forEach(function (l) { s += '<line class="ln ln-' + l.k + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + sy(l.y).toFixed(1) + '" y2="' + sy(l.y).toFixed(1) + '"/>'; });
       s += '<text class="g-ttl" x="' + (L + 6) + '" y="' + (p.y0 + 12) + '">' + esc(p.t) + '</text>';
-      if (p.dose) {
+      if (p.til) {
+        days.forEach(function (q) {
+          var x0 = sx(q.i0), w = Math.max(1, sx(Math.min(res.n - 1, q.i1)) - x0 - 2), cx = (x0 + 1 + w / 2).toFixed(1), yy = p.y0 + 18, hh = p.h - 18, has = q.til !== null;
+          var info = 'G' + q.d + ' · ' + (has ? 'TIL Basic ' + q.til + ' (' + BT.til.LV[q.til] + ')' : 'TIL non registrato') + (q.nv ? ' · ICP sopra ' + sum.thr + ' nel ' + nf(q.pct, 0) + '% del tempo · dose ' + nf(q.dose, 1) + ' mmHg·h' : ' · nessun dato di ICP') + (q.part ? ' · giornata parziale (' + nf(q.nv / 60, 0) + ' h di dati)' : '');
+          s += '<g class="hd-til" data-day="' + q.d + '"><title>' + info + '</title><rect x="' + (x0 + 1).toFixed(1) + '" y="' + yy + '" width="' + w.toFixed(1) + '" height="' + hh + '" rx="4" style="' + (has ? 'fill:' + BT.til.COL[q.til] + ';fill-opacity:.28;stroke:' + BT.til.COL[q.til] : 'fill:none;stroke:var(--line-2);stroke-dasharray:3 3') + '"/>';
+          if (w >= 14) s += '<text class="g-ttl hd-til-v" x="' + cx + '" y="' + (yy + 18) + '" text-anchor="middle">' + (w >= 56 ? 'TIL ' : '') + (has ? q.til : '–') + '</text>';
+          if (w >= 30 && q.nv) s += '<text class="g-txt hd-til-p" x="' + cx + '" y="' + (yy + 36) + '" text-anchor="middle">' + nf(q.pct, 0) + '%' + (q.part && w >= 110 ? ' · parziale' : '') + '</text>';
+          s += '</g>';
+        });
+      } else if (p.dose) {
         sum.blocks.forEach(function (b) {
           var x0 = sx(b.i0), x1 = sx(Math.max(b.i0, b.i1 - 1)), w = Math.max(2, x1 - x0 - 1.5), hh = p.h * Math.min(1, b.dose / p.hi), yy = p.y0 + p.h - hh;
           s += '<rect class="hd-bar' + (b.full ? '' : ' part') + '" x="' + (x0 + 0.5).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(0.5, hh).toFixed(1) + '"><title>' + xlab(b.i0) + ' · dose ' + nf(b.dose, 1) + ' mmHg·h · ' + (b.nv ? nf(b.pct, 0) + '% del tempo sopra soglia' : 'nessun dato') + ' · ' + nf(b.span / 60, 1) + ' h' + (b.full ? '' : ' (incompleto)') + '</title></rect>';
@@ -897,7 +923,7 @@
         s += '<path class="sl" style="stroke:#E39A4A;stroke-width:1.4;opacity:.8" d="' + pth + '"/>';
       } else (p.ln || []).forEach(function (l) { s += '<path class="sl" style="stroke:' + l.c + ';stroke-width:' + l.w + (l.dash ? ';stroke-dasharray:' + l.dash : '') + '" d="' + path(l.a, sx, sy, p.lo, p.hi) + '"/>'; });
     });
-    s += '<line class="cur-l" id="hd-cur" x1="0" x2="0" y1="6" y2="' + (H - 16) + '" visibility="hidden"/><rect class="hit" id="hd-hit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + (H - 16) + '"/></svg>';
+    s += '<line class="cur-l" id="hd-cur" x1="0" x2="0" y1="6" y2="' + (H - 16) + '" visibility="hidden"/><rect class="hit" id="hd-hit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + (P[P.length - 1].y0 + 16) + '"/></svg>';
     host.innerHTML = s;
     var svg = host.firstChild, hit = $('#hd-hit'), cur = $('#hd-cur');
     hit.addEventListener('pointermove', function (e) {
@@ -907,6 +933,7 @@
       if (res.hasAbp) o.push('MAP ' + nf(res.map[i], 0), 'CPP ' + nf(res.cpp[i], 0)); if (res.hasPrx) o.push('CPPopt ' + nf(res.cppopt[i], 0), ixn() + ' ' + nf(res.prx[i], 2));
       if (res.hasRx) o.push('EtCO2 ' + nf(res.co2[i], 1), 'CO2Rx ' + nf(res.rx[i], 2));
       if (res.hasTemp && sum.tempH) { var tq = sum.tempH.filter(function (q) { return i >= q.x0 && i <= q.x1; })[0]; if (tq) o.push('Temp ' + nf(tq.v, 1)); }
+      var dq = days.filter(function (q) { return i >= q.i0 && i < q.i1; })[0]; if (dq) o.push('TIL ' + (dq.til === null ? '–' : dq.til));
       $('#hd-ro').innerHTML = o.join(' · ');
     });
     hit.addEventListener('pointerleave', function () { cur.setAttribute('visibility', 'hidden'); });
