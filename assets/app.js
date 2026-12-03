@@ -39,7 +39,7 @@ const NODES=[
  lead:`Calcola le scale dai dati del quadro d'ingresso e le riassume in un'etichetta che resta visibile sul letto.`,
  lt:'Scale previste',list:[`TBI: Marshall, Rotterdam, GCS-P, modelli IMPACT e CRASH`,`SAH: Hunt-Hess, WFNS, Fisher modificato`,`ICH: ICH score`,`Ictus ischemico: NIHSS, ASPECTS`]},
 {id:'dose',col:'calc',t:`CPP, tempo sopra soglia, dose`,sub:`ICP + ABP`,st:'nuovo',tab:'cruscotto',
- lead:`CPP = MAP − ICP, al minuto. Per l'ICP il tempo sopra soglia e la dose (area sopra la soglia, in mmHg·ore) per blocchi di 6 ore allineati all'orologio, con soglia a scelta tra 18, 20 e 22 mmHg: nel Cruscotto carichi i file dei monitor e li vedi nello stesso grafico di ICP, pressione, PRx e CO2Rx.`,
+ lead:`CPP = MAP − ICP, al minuto. Per l'ICP il tempo sopra soglia e la dose (area sopra la soglia, in mmHg·ore) per blocchi di 6 ore allineati all'orologio, con soglia a scelta tra 18, 22 e 25 mmHg: nel Cruscotto carichi i file dei monitor e li vedi nello stesso grafico di ICP, pressione, PRx e CO2Rx.`,
  note:`Soglia di ICP e target di CPP sono impostazioni per patologia: nella SAH e nella ICH non sono necessariamente quelle del TBI.`},
 {id:'lundberg',col:'calc',t:`Onde di Lundberg A e B`,sub:`solo ICP`,st:'script',
  lead:`Onde B: filtro passa-banda 0,5–2 cicli/min, ampiezza per epoche da 10 minuti e test di ritmicità. Onde A: episodi di ICP elevato e sostenuto.`,
