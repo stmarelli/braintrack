@@ -86,7 +86,7 @@
     var c = S.cur(), out = {}; if (!c) return out;
     c.entries.forEach(function (e) {
       var d = S.dayOf(e.t), v = e.v, o;
-      if (e.k === 'hd' && v.icp !== undefined) { o = out[d] = out[d] || { w: 0, icp: 0, pct: 0, pw: 0, dose: 0, thr: v.thr, hd: true }; if (!o.hd) { o = out[d] = { w: 0, icp: 0, pct: 0, pw: 0, dose: 0, thr: v.thr, hd: true }; } var w = v.dur || 60; o.w += w; o.icp += v.icp * w; if (v.pcti !== undefined) { o.pct += v.pcti * w; o.pw += w; } if (v.dose !== undefined) o.dose += v.dose; if (v.thr !== undefined) o.thr = v.thr; }
+      if (e.k === 'hd' && v.icp !== undefined && !(v.dur > 1500)) { o = out[d] = out[d] || { w: 0, icp: 0, pct: 0, pw: 0, dose: 0, thr: v.thr, hd: true }; if (!o.hd) { o = out[d] = { w: 0, icp: 0, pct: 0, pw: 0, dose: 0, thr: v.thr, hd: true }; } var w = v.dur || 60; o.w += w; o.icp += v.icp * w; if (v.pcti !== undefined) { o.pct += v.pcti * w; o.pw += w; } if (v.dose !== undefined) o.dose += v.dose; if (v.thr !== undefined) o.thr = v.thr; }
     });
     c.entries.forEach(function (e) { if (e.k === 'ghost' && e.v.icp !== undefined) { var d = S.dayOf(e.t); if (!out[d] || !out[d].hd) { var o = out[d] = out[d] || { n: 0, sum: 0 }; o.n = (o.n || 0) + 1; o.sum = (o.sum || 0) + e.v.icp; } } });
     Object.keys(out).forEach(function (d) { var o = out[d]; if (o.hd) { o.mean = o.icp / o.w; o.pctv = o.pw ? o.pct / o.pw : null; } else { o.mean = o.sum / o.n; o.pctv = null; } });
@@ -121,6 +121,7 @@
     var c = S.cur(), es = entries(), ic = icpByDay();
     var h = '<div class="cx-head"><div><p class="eyebrow">Terapie e pressione intracranica</p><h3>ICP e intensità terapeutica (TIL Basic) ' + BT.evBtn('til') + '</h3><p class="small" style="max-width:74ch">L\'ICP non si interpreta senza considerare quanta terapia viene somministrata: a parità di ICP, un TIL più alto indica un carico patologico maggiore. L\'ICP per giornata viene dalle sintesi salvate dal monitoraggio ad alta densità o, in mancanza, dai valori puntuali di GHOST-CAP.</p></div></div>';
     if (!c) return h + '<p class="small">Crea o scegli un caso per vedere il confronto.</p>';
+    if (c.entries.some(function (e) { return e.k === 'hd' && e.v.dur > 1500; })) h += '<p class="note">Questo caso contiene una sintesi di più giorni salvata con una versione precedente: non è usata qui, perché assegnerebbe tutto alla prima giornata. Ricarica i file nel monitoraggio ad alta densità e salva di nuovo per averle giorno per giorno.</p>';
     if (!es.length && !Object.keys(ic).length) return h + '<p class="small">Nessun dato ancora: registra il TIL di ogni giornata nella scheda TIL e salva le sintesi dell\'ICP dal monitoraggio ad alta densità.</p><div class="f-act"><button class="btn primary" data-tab="til">Apri la scheda TIL</button></div>';
     var days = {}; es.forEach(function (e) { days[S.dayOf(e.t)] = e.v.tilb; }); Object.keys(ic).forEach(function (d) { if (!(d in days)) days[d] = null; });
     var ds = Object.keys(days).map(Number).sort(function (a, b) { return a - b; });

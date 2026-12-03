@@ -422,10 +422,11 @@
     return { ok: true, v: c.v, comp: comp, pts: c.pts, lim: limitsOf(comp, c.v, goodIx), flat: flatSide(comp, c.v) };
   }
   /* curva CO2Rx–CPP sulle ultime «hours» ore (0 = tutta la registrazione): CPP al massimo CO2Rx */
-  function co2Curve(res, hours) {
+  function co2Curve(res, hours) { return co2Range(res, hours ? Math.max(0, res.n - hours * 60) : 0, res.n, hours); }
+  function co2Range(res, i0, i1, hours) {
     if (!res.hasRx || !res.hasAbp) return null;
     var B = {}, nv = 0, m;
-    for (m = hours ? Math.max(0, res.n - hours * 60) : 0; m < res.n; m++) if (fin(res.cppm[m]) && fin(res.rx[m]) && addBin(B, res.cppm[m], fisher(res.rx[m]))) nv++;
+    for (m = i0; m < i1; m++) if (fin(res.cppm[m]) && fin(res.rx[m]) && addBin(B, res.cppm[m], fisher(res.rx[m]))) nv++;
     if (nv < CXMIN) return { ok: false, nv: nv, hours: hours, pts: [], why: 'servono almeno ' + (CXMIN / 60) + ' ore di CO2Rx e CPP validi (qui ' + nf(nv / 60, 1) + ')' };
     var r = binFit(B, nv, CXFIT);
     r.nv = nv; r.hours = hours;
@@ -719,7 +720,8 @@
       if (r.hasRx && s.cx) h += '<h4 style="margin-top:18px">Per zona ICP–EtCO2 ' + BT.evBtn('co2rx') + '</h4><div class="reg-w"><table class="reg"><thead><tr><th>Zona</th><th>Minuti</th><th>CO2Rx qui</th><th>Nell\'articolo</th><th>Lettura dell\'articolo</th></tr></thead><tbody>' +
         s.cx.rois.map(function (q) { return '<tr><td>' + q.r.t + '</td><td class="mono">' + q.n + '</td><td class="mono">' + (q.n >= 30 ? nf(q.med, 2) + ' <span class="small">(' + nf(q.q1, 2) + '–' + nf(q.q3, 2) + ')</span>' : '<span class="small">meno di 30 minuti</span>') + '</td><td class="small">' + q.r.ref + '</td><td class="small">' + q.r.read + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         '<p class="small">Le letture dell\'articolo descrivono la coorte, non un singolo paziente. Con ICP elevata valori molto alti possono indicare iper-reattività con ridotta capacità compensatoria. Le mediane nelle zone con pochi dati sono poco affidabili.</p>';
-      h += '<div class="f-act"><button class="btn primary" id="hd-save"' + (S.cur() ? '' : ' disabled') + '>Salva la sintesi nel caso (G' + (st.start ? st.start.d : lastDay()) + ' ' + (st.start ? st.start.hm : '') + ')</button><span class="f-msg" id="hd-msg" role="status">' + esc(st.msg) + '</span></div></div>';
+      var sd = tilDays().filter(function (q) { return q.nv; });
+      h += '<div class="f-act"><button class="btn primary" id="hd-save"' + (S.cur() ? '' : ' disabled') + '>' + (sd.length > 1 ? 'Salva nel caso una sintesi per giornata (G' + sd[0].d + '–G' + sd[sd.length - 1].d + ')' : 'Salva nel caso la sintesi della giornata' + (sd.length ? ' G' + sd[0].d : '')) + '</button><span class="f-msg" id="hd-msg" role="status">' + esc(st.msg) + '</span></div></div>';
     }
     host.innerHTML = h; bind(); if (st.res && st.sum) drawAll();
   }
@@ -832,26 +834,59 @@
     if (notes && notes.length) res.notes = notes.concat(res.notes);
     st.res = res; st.sum = summarize(res, opts()); st.msg = ''; st.err = ''; render();
   }
+  /* ---------- salvataggio nel caso: una sintesi per ogni giornata ---------- */
+  var DAYMIN = 60;                                              // minuti validi di un indice perché entri nella sintesi della giornata
+  function rd(x, d) { var k = Math.pow(10, d); return Math.round(x * k) / k; }
+  /* tratto coperto da una sintesi già salvata, in minuti dall'inizio della giornata 1 (quelle più vecchie partono dalla loro ora) */
+  function segOf(e) { var hm = S.hmOf(e.t), ini = e.v.ini !== undefined ? e.v.ini : (+hm.slice(0, 2)) * 60 + (+hm.slice(3)), a = (S.dayOf(e.t) - 1) * 1440 + ini; return { a: a, b: a + (e.v.dur || 60) }; }
+  /* valori di una sola giornata (q viene da tilDays); come ora della sintesi si usa la metà del tratto coperto */
+  function daySummary(q) {
+    var res = st.res, i0 = q.i0, i1 = q.i1, ini = (startMin() + i0) % 1440, mid = ini + Math.floor((i1 - i0) / 2);
+    function cut(a) { return a ? finite(a.slice(i0, i1)) : []; }
+    function share(a, f) { return Math.round(100 * a.filter(f).length / a.length); }
+    var icp = cut(res.icp); if (!icp.length) return null;
+    var o = { d: q.d, a: (q.d - 1) * 1440 + ini, t: S.mk(q.d, pad(Math.floor(mid / 60)) + ':' + pad(mid % 60)), add: {} };
+    o.b = o.a + (i1 - i0);
+    var v = { ini: ini, dur: i1 - i0, thr: st.sum.thr, pcti: Math.round(q.pct), dose: rd(q.dose, 1), icp: rd(mean(icp), 1) };
+    var ix = res.hasPrx ? cut(res.prx) : [];
+    if (ix.length >= DAYMIN) { var lx = res.ix === 'lax'; v[lx ? 'lax' : 'prx'] = rd(median(ix), 2); v[lx ? 'laxp' : 'prxp'] = share(ix, function (x) { return x > 0.25; }); }
+    var cpp = cut(res.cpp); if (cpp.length) v.cpp = Math.round(mean(cpp));
+    var opt = res.hasPrx ? cut(res.cppopt) : []; if (opt.length) v.cppopt = Math.round(median(opt));
+    if (res.hasTemp && st.sum.tempH) { var tp = st.sum.tempH.filter(function (h) { return h.x0 >= i0 && h.x0 < i1; }).map(function (h) { return h.v; }); if (tp.length) v.temp = rd(mean(tp), 1); }
+    var rx = res.hasRx ? cut(res.rx) : [];
+    if (rx.length >= DAYMIN) {
+      var c = { ini: ini, dur: i1 - i0, cox: rd(median(rx), 2), coxp: share(rx, function (x) { return x >= TH; }), icp: v.icp };
+      var co2 = cut(res.co2); if (co2.length) c.etco2 = rd(mean(co2), 1);
+      o.add.co2rx = c;
+      var cx = co2Range(res, i0, i1, 24); if (cx && cx.ok) v.cppco2 = Math.round(cx.v);
+    }
+    o.add.hd = v; return o;
+  }
+  function gList(ds) { return ds.map(function (d) { return 'G' + d; }).join(', '); }
+  /* una sintesi già salvata viene sostituita solo se i file caricati ricoprono tutto il suo tratto (tolleranza di un'ora) e non hanno meno
+     informazioni (indice pressorio, CPP): così ricaricare un trend più lungo non conta due volte la dose e non si perde ciò che c'era */
+  function poorer(old, v) { return ((old.prx !== undefined || old.lax !== undefined) && v.prx === undefined && v.lax === undefined) || (old.cpp !== undefined && v.cpp === undefined); }
   function save() {
     if (own()) { render(); return; }
-    var s = st.sum, c = S.cur(); if (!c || !s) return;
-    var t = S.mk(st.start.d, st.start.hm), saved = [], r, v;
-    function rd(x, d) { var k = Math.pow(10, d); return Math.round(x * k) / k; }
-    if (s.cx) {
-      v = { cox: rd(s.cx.med, 2), coxp: Math.round(s.cx.p25), dur: Math.round(st.res.n) };
-      if (fin(s.icpMean)) v.icp = rd(s.icpMean, 1); if (fin(s.cx.meanCo2)) v.etco2 = rd(s.cx.meanCo2, 1);
-      r = S.validate('co2rx', t, v); if (!r.ok) { st.msg = r.err; render(); return; } S.addEntry('co2rx', t, r.v); saved.push('CO2Rx');
-    }
-    v = { pcti: Math.round(s.pctI), dose: rd(s.dose, 1), thr: s.thr, dur: Math.round(st.res.n) };
-    if (fin(s.icpMean)) v.icp = rd(s.icpMean, 1);
-    if (s.px && fin(s.px.med)) { var lx = st.res.ix === 'lax'; v[lx ? 'lax' : 'prx'] = rd(s.px.med, 2); v[lx ? 'laxp' : 'prxp'] = Math.round(s.px.p25); }
-    if (fin(s.cppMean)) v.cpp = Math.round(s.cppMean);
-    if (fin(s.tempMean)) v.temp = Math.round(s.tempMean * 10) / 10;
-    if (fin(s.cppoptLast)) v.cppopt = Math.round(s.cppoptLast);
-    if (s.co2c && s.co2c.ok) v.cppco2 = Math.round(s.co2c.v);
-    r = S.validate('hd', t, v); if (!r.ok) { st.msg = r.err; render(); return; } S.addEntry('hd', t, r.v); saved.push('ICP' + (s.px ? ', ' + ixn() + ' e CPP' : ''));
-    st.msg = 'Sintesi salvata nel caso ' + c.id + ' (' + saved.join(' e ') + '). Compare nei trend.'; render();
-    if (BT.trend) BT.trend.render();
+    var c = S.cur(); if (!c || !st.sum) return;
+    var A = (st.start.d - 1) * 1440 + startMin(), B = A + st.res.n, drop = {}, add = [], saved = [], skipped = [], less = [], bad = '';
+    tilDays().map(daySummary).filter(Boolean).forEach(function (q) {
+      Object.keys(q.add).forEach(function (k) {
+        var over = c.entries.filter(function (e) { if (e.k !== k) return false; var g = segOf(e); return g.a < q.b && g.b > q.a; });
+        if (over.some(function (e) { var g = segOf(e); return g.a < A - 60 || g.b > B + 60; })) { if (skipped.indexOf(q.d) < 0) skipped.push(q.d); return; }
+        if (k === 'hd' && over.some(function (e) { return poorer(e.v, q.add[k]); })) { less.push(q.d); return; }
+        var r = S.validate(k, q.t, q.add[k]); if (!r.ok) { bad = 'G' + q.d + ': ' + r.err; return; }
+        over.forEach(function (e) { drop[e.id] = 1; }); add.push({ t: q.t, k: k, v: r.v }); if (saved.indexOf(q.d) < 0) saved.push(q.d);
+      });
+    });
+    if (bad) { st.msg = bad; render(); return; }
+    var gone = Object.keys(drop);
+    if (add.length && !S.replaceEntries(gone, add)) { st.msg = 'Salvataggio non riuscito: il browser blocca l\'archivio locale.'; render(); return; }
+    st.msg = (saved.length ? 'Salvat' + (saved.length === 1 ? 'a la sintesi della giornata G' + saved[0] : 'e le sintesi di ' + saved.length + ' giornate (G' + saved[0] + '–G' + saved[saved.length - 1] + ')') + ' nel caso ' + c.id + (gone.length ? ', al posto di quelle già presenti per le stesse ore' : '') + '. Compaiono nei trend e nel confronto con il TIL.' : 'Nessuna giornata salvata.') +
+      (skipped.length ? ' Non salvate: ' + gList(skipped) + ', perché si sovrappongono a sintesi che coprono ore non presenti in questi file.' : '') +
+      (less.length ? ' Lasciata com\'era la sintesi dell\'ICP di ' + gList(less) + ': quella già salvata contiene pressione o indice che questi file non hanno.' : '') +
+      (skipped.length || less.length ? ' Per sostituirle comunque, eliminale prima dal registro del Trend.' : '');
+    render(); if (BT.trend) BT.trend.render();
   }
 
   /* ---------- disegno ---------- */
@@ -1026,7 +1061,7 @@
 
   BT.hd = { render: render, parseText: parseText, guess: guess, buildFile: buildFile, analyze: analyze, summarize: summarize, pearson: pearson, movcorr: movcorr, doseBlocks: doseBlocks, cppoptAt: cppoptAt, prxCalc: prxCalc,
     verdictCx: verdictCx, verdictPx: verdictPx, verdictLx: verdictLx, demo: demo, state: st, TH: TH, TH2: TH2, run: run, ROIS: ROIS,
-    cppoptMW: cppoptMW, cppoptPRxMW: cppoptPRxMW, PRXWIN: PRXWIN, win4Curve: win4Curve, binFit: binFit, composite: composite, limitsOf: limitsOf, co2Curve: co2Curve, idxCurve: idxCurve, agree: agree, fisher: fisher, median5: median5, LAXT: LAXT, CPPH: CPPH,
+    tilDays: tilDays, daySummary: daySummary, save: save, cppoptMW: cppoptMW, cppoptPRxMW: cppoptPRxMW, PRXWIN: PRXWIN, win4Curve: win4Curve, binFit: binFit, composite: composite, limitsOf: limitsOf, co2Curve: co2Curve, idxCurve: idxCurve, agree: agree, fisher: fisher, median5: median5, LAXT: LAXT, CPPH: CPPH,
     decodeBuf: decodeBuf, isM3: isM3, parseM3: parseM3, pickM3: pickM3, localMin: localMin, filtSig: filtSig, estimateLag: estimateLag, loadFiles: loadFiles, go: go, FILT: FILT };
   BT.hooks = BT.hooks || {};
   var prev = BT.hooks.cruscotto;

@@ -320,6 +320,37 @@
     S.addEntry('til', S.mk(5, '12:00'), { tilb: 1, tilm: 1 }); BT.showTab('til', true); BT.showTab('cruscotto', true);
     ok(/5:TIL 1:/.test(tv()) && !document.querySelector('#hd-card input[data-bit]'), 'un TIL inserito nella sua scheda compare nel grafico; nel Cruscotto si legge soltanto');
     HT.files = []; HT.res = null; HT.sum = null; HT.start = null; BT.hd.render();
+    // salvataggio: una sintesi per giornata. Registrazione al minuto da G3 alle 12:00; ICP circa 25 solo nelle prime 6 ore di G4
+    var prevCase = S.cur().id; S.createCase('BT-DAY', 'TBI');
+    var recd = function (hours) { var o = { icp: { t: [], v: [] }, abp: { t: [], v: [] }, co2: { t: [], v: [] } }; for (var i = 0; i < hours * 60; i++) { o.icp.t.push(i); o.abp.t.push(i); o.co2.t.push(i); o.icp.v.push((i >= 720 && i < 1080 ? 25 : 12) + 0.5 * Math.sin(i / 9)); o.abp.v.push(88 + 5 * Math.sin(i / 31)); o.co2.v.push(36 + 2 * Math.sin(i / 17)); } return o; };
+    var saveRec = function (d, hm, hours) { HT.files = []; HT.start = { d: d, hm: hm }; BT.hd.run(recd(hours)); document.getElementById('hd-save').click(); return HT.msg; };
+    var ents = function (k) { return S.cur().entries.filter(function (e) { return e.k === k; }); };
+    var days = function (k) { return ents(k).map(function (e) { return S.dayOf(e.t) + '@' + S.hmOf(e.t) + '/' + e.v.ini + '/' + e.v.dur; }).join(' '); };
+    BT.showTab('cruscotto', true); HT.files = []; HT.start = { d: 3, hm: '12:00' }; BT.hd.run(recd(48));
+    ok(/una sintesi per giornata \(G3–G5\)/.test(document.getElementById('hd-save').textContent), 'registrazione di più giorni: il pulsante dice che salva una sintesi per giornata (G3–G5)');
+    document.getElementById('hd-save').click();
+    var g4 = ents('hd')[1];
+    ok(days('hd') === '3@18:00/720/720 4@12:00/0/1440 5@06:00/0/720' && ents('co2rx').length === 3 && g4.v.pcti === 25 && Math.abs(g4.v.dose - 18) < 0.6 && g4.v.lax !== undefined && g4.v.cpp > 55 && ents('hd')[0].v.pcti === 0, 'salvate tre giornate, ciascuna con i propri valori: G4 25% del tempo sopra 22 e dose ' + (g4 && g4.v.dose) + ' mmHg·h (' + days('hd') + ')');
+    var td = BT.til.icpByDay();
+    ok(Math.abs(td[4].dose - g4.v.dose) < 1e-9 && td[3].dose === 0 && Math.abs(td[4].pctv - 25) < 1e-9, 'il confronto con il TIL legge dose e percentuale di ogni giornata dalle sintesi salvate');
+    var n1 = S.cur().entries.length; saveRec(3, '12:00', 48);
+    ok(S.cur().entries.length === n1 && Math.abs(BT.til.icpByDay()[4].dose - g4.v.dose) < 1e-9, 'salvare due volte gli stessi file non raddoppia: le sintesi vengono sostituite');
+    saveRec(3, '12:00', 72);
+    ok(ents('hd').length === 4 && days('hd').indexOf('6@06:00/0/720') > 0 && days('hd').indexOf('5@12:00/0/1440') > 0, 'trend ricaricato più lungo: le giornate si aggiornano e si aggiunge la nuova (' + days('hd') + ')');
+    var before = days('hd'), msg1 = saveRec(4, '12:00', 6);
+    ok(days('hd') === before && /Non salvate: G4/.test(msg1) && /Nessuna giornata salvata/.test(msg1), 'file che coprono solo una parte di una giornata già salvata: non si sovrascrive, e lo si dice');
+    var lax4 = ents('hd').filter(function (e) { return S.dayOf(e.t) === 4; })[0].v.lax;
+    HT.files = []; HT.start = { d: 3, hm: '12:00' }; BT.hd.run({ icp: recd(72).icp }); document.getElementById('hd-save').click();
+    ok(ents('hd').filter(function (e) { return S.dayOf(e.t) === 4; })[0].v.lax === lax4 && /Lasciata com'era la sintesi dell'ICP di G3, G4, G5, G6/.test(HT.msg) && days('hd') === before, 'ricaricare il solo ICP non cancella pressione e indice già salvati');
+    saveRec(9, '08:00', 5);
+    ok(ents('hd').length === 5 && days('hd').indexOf(before) === 0, 'registrazione in giorni diversi: si aggiunge senza toccare le altre');
+    S.addEntry('hd', S.mk(20, '10:00'), { pcti: 40, dose: 90, thr: 22, icp: 20, dur: 4000 }); BT.showTab('til', true); BT.showTab('cruscotto', true);
+    ok(!BT.til.icpByDay()[20] && /sintesi di più giorni salvata con una versione precedente/.test(document.getElementById('til-card').textContent), 'vecchia sintesi di più giorni: non attribuita a una sola giornata, e segnalata');
+    saveRec(20, '10:00', 70);
+    ok(!ents('hd').some(function (e) { return e.v.dur === 4000; }) && BT.til.icpByDay()[21] && !/versione precedente/.test(document.getElementById('til-card').textContent), 'ricaricando i file che la ricoprono, la vecchia sintesi è sostituita da quelle per giornata');
+    BT.showTab('trend', true); BT.trend.render();
+    ok(/giornata, dalle 12:00/.test(document.getElementById('tr-reg').textContent) && /LAx per giornata/.test(document.getElementById('tab-trend').textContent), 'registro e trend parlano di giornate');
+    HT.files = []; HT.res = null; HT.sum = null; HT.start = null; S.deleteCase('BT-DAY'); S.setCurrent(prevCase); BT.hd.render();
     // onda ICP: lettura, analisi su onda simulata con rapporti noti, marcatori manuali
     var W2 = BT.wave, wtxt = 'Time,ICP\n'; for (q = 0; q < 300; q++) wtxt += (q * 0.01).toFixed(2) + ',' + (10 + (q % 7)) + '\n';
     var wp = W2.parseText(wtxt), wg = W2.guess(wp.head), wb = W2.buildSeries(wp, wg, null, 'auto');

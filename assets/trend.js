@@ -65,13 +65,13 @@
             { n: 'NPi dx', c: C.b, f: function (e) { return e.v.npiR; }, flag: function (v) { return v < 3 ? 'crit' : null; } }] }
     ],
     co2rx: [
-      { id: 'co2rx', t: 'CO2Rx per registrazione', ev: 'co2rx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.25, hi: 0.8, kind: 'ok' }], lines: [{ y: 0.28, label: '0,28', kind: 'ok' }], ref: 'conservato ≥ 0,25–0,28 (CO2Rx mediano di ogni registrazione, dalla Panoramica)',
+      { id: 'co2rx', t: 'CO2Rx per giornata', ev: 'co2rx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.25, hi: 0.8, kind: 'ok' }], lines: [{ y: 0.28, label: '0,28', kind: 'ok' }], ref: 'conservato ≥ 0,25–0,28 (CO2Rx mediano di ogni giornata salvata dal Cruscotto)',
         s: [{ n: 'CO2Rx mediano', c: C.c, f: function (e) { return e.v.cox; }, flag: function (v) { return v < 0.25 ? 'warn' : null; } }] }
     ],
     hd: [
-      { id: 'prx', t: 'PRx per registrazione', ev: 'prx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.05, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.05, hi: 0.25, kind: 'gray' }, { lo: 0.25, hi: 0.8, kind: 'warn' }], lines: [{ y: 0.25, label: '0,25', kind: 'crit' }], ref: 'sopra 0,25 alterato · 0,05–0,25 zona intermedia (PRx mediano di ogni registrazione, dalla Panoramica)',
+      { id: 'prx', t: 'PRx per giornata', ev: 'prx', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.05, 0.25, 0.5, 0.8], tdec: 2, dec: 2, bands: [{ lo: 0.05, hi: 0.25, kind: 'gray' }, { lo: 0.25, hi: 0.8, kind: 'warn' }], lines: [{ y: 0.25, label: '0,25', kind: 'crit' }], ref: 'sopra 0,25 alterato · 0,05–0,25 zona intermedia (PRx mediano di ogni giornata salvata dal Cruscotto)',
         s: [{ n: 'PRx mediano', c: C.d, f: function (e) { return e.v.prx; }, flag: function (v) { return v > 0.25 ? 'crit' : v > 0.05 ? 'warn' : null; } }] },
-      { id: 'lax', t: 'LAx per registrazione (dati al minuto)', ev: 'lax', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, lines: [{ y: 0.25, label: '0,25 PRx', kind: 'warn' }], ref: 'indice a bassa risoluzione: nessuna soglia validata, la riga è quella del PRx solo per confronto; discrimina l\'esito meno del PRx (LAx mediano di ogni registrazione, dalla Panoramica)',
+      { id: 'lax', t: 'LAx per giornata (dati al minuto)', ev: 'lax', u: '', y: [-0.4, 0.8], tk: [-0.4, 0, 0.25, 0.5, 0.8], tdec: 2, dec: 2, lines: [{ y: 0.25, label: '0,25 PRx', kind: 'warn' }], ref: 'indice a bassa risoluzione: nessuna soglia validata, la riga è quella del PRx solo per confronto; discrimina l\'esito meno del PRx (LAx mediano di ogni giornata salvata dal Cruscotto)',
         s: [{ n: 'LAx mediano', c: C.d, f: function (e) { return e.v.lax; } }] },
       { id: 'icpt', t: 'ICP · % del tempo sopra soglia', ev: 'dose', u: '%', y: [0, 100], tk: [0, 25, 50, 75, 100], ref: 'soglia usata per la dose (di solito 22 mmHg), registrata con ogni sintesi',
         s: [{ n: '% tempo ICP sopra soglia', c: C.a, f: function (e) { return e.v.pcti; } }] },
@@ -324,6 +324,7 @@
     if (e.k === 'gcs') { var t = gcsTotal(v); if (t !== null) o.push('GCS ' + t + (v.tube ? 'T' : '') + ' (E' + v.e + ' V' + (v.tube ? 'T' : v.v) + ' M' + v.m + ')'); var gp = gcsP(v); if (gp !== null) o.push('GCS-P ' + gp); if (v.pupL) o.push('pupille ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupL] + ' / ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupR] + ' (sx/dx)'); if (v.npiL !== undefined || v.npiR !== undefined) o.push('NPi ' + nf(v.npiL) + ' / ' + nf(v.npiR)); }
     if (e.k === 'bis') { ['bis', 'sr', 'sqi'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); }
     if (e.k === 'tcd') { o.push(v.vessel + ' ' + v.side); ['vs', 'vd', 'vm'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var p = pi(v); if (p !== null) o.push('PI ' + nf(p, 2)); if (v.map !== undefined) o.push('MAP ' + nf(v.map, 0)); var ni = nicp(v); if (ni !== null) o.push('ICP stimata ' + nf(ni, 0) + ' mmHg'); }
+    if ((e.k === 'hd' || e.k === 'co2rx') && v.ini !== undefined) o.push('giornata, dalle ' + pad(Math.floor(v.ini / 60)) + ':' + pad(v.ini % 60));
     if (e.k === 'co2rx') { o.push('CO2Rx ' + nf(v.cox, 2)); if (v.coxp !== undefined) o.push('tempo ≥ 0,25: ' + nf(v.coxp, 0) + '%'); if (v.icp !== undefined) o.push('ICP medio ' + nf(v.icp, 1)); if (v.etco2 !== undefined) o.push('EtCO2 medio ' + nf(v.etco2, 1)); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
     if (e.k === 'onsd') { if (v.onsdR !== undefined) o.push('destro ' + nf(v.onsdR, 1) + ' mm'); if (v.onsdL !== undefined) o.push('sinistro ' + nf(v.onsdL, 1) + ' mm'); }
     if (e.k === 'pvi') { o.push('PVI ' + nf(v.pvi, 1) + ' mL'); if (v.dv !== undefined) o.push('ΔV ' + nf(v.dv, 1) + ' mL'); if (v.p0 !== undefined) o.push('P0 ' + nf(v.p0, 0)); if (v.pp !== undefined) o.push('Pp ' + nf(v.pp, 0)); }

@@ -14,7 +14,7 @@
     e: [1, 4, ''], v: [1, 5, ''], m: [1, 6, ''], npiL: [0, 5, ''], npiR: [0, 5, ''],
     bis: [0, 100, ''], sr: [0, 100, '%'], sqi: [0, 100, '%'], cox: [-1, 1, ''], coxp: [0, 100, '%'], dur: [1, 20000, 'min'],
     onsdR: [2, 12, 'mm'], onsdL: [2, 12, 'mm'], dv: [0.1, 30, 'mL'], p0: [0, 100, 'mmHg'], pp: [0, 200, 'mmHg'], pvi: [1, 200, 'mL'], tilb: [0, 4, ''], tilm: [0, 1048575, ''], p2p1: [0, 5, ''], ttp: [0, 2, 's'], amp: [0, 100, 'mmHg'], fus: [0, 100, '%'],
-    prx: [-1, 1, ''], prxp: [0, 100, '%'], lax: [-1, 1, ''], laxp: [0, 100, '%'], cpp: [0, 200, 'mmHg'], cppopt: [20, 150, 'mmHg'], cppco2: [20, 150, 'mmHg'], dose: [0, 100000, 'mmHg·h'], pcti: [0, 100, '%'], thr: [10, 40, 'mmHg'],
+    prx: [-1, 1, ''], prxp: [0, 100, '%'], lax: [-1, 1, ''], laxp: [0, 100, '%'], cpp: [0, 200, 'mmHg'], cppopt: [20, 150, 'mmHg'], cppco2: [20, 150, 'mmHg'], ini: [0, 1439, 'min'], dose: [0, 100000, 'mmHg·h'], pcti: [0, 100, '%'], thr: [10, 40, 'mmHg'],
     vs: [10, 400, 'cm/s'], vd: [0, 300, 'cm/s'], vm: [10, 300, 'cm/s']
   };
   var KINDS = {
@@ -26,12 +26,12 @@
     pvi: ['dv', 'p0', 'pp', 'pvi'],
     til: ['tilb', 'tilm'],
     wave: ['p2p1', 'ttp', 'amp', 'icp', 'dur', 'fus'],
-    co2rx: ['cox', 'coxp', 'icp', 'etco2', 'dur'],
-    hd: ['prx', 'prxp', 'lax', 'laxp', 'cpp', 'cppopt', 'cppco2', 'dose', 'pcti', 'thr', 'icp', 'temp', 'dur']
+    co2rx: ['cox', 'coxp', 'icp', 'etco2', 'dur', 'ini'],
+    hd: ['ini', 'prx', 'prxp', 'lax', 'laxp', 'cpp', 'cppopt', 'cppco2', 'dose', 'pcti', 'thr', 'icp', 'temp', 'dur']
   };
   var NAMES = { glu: 'Glicemia', hb: 'Emoglobina', spo2: 'SpO2', pao2: 'PaO2', na: 'Sodio', temp: 'Temperatura', rass: 'RASS',
     cpot: 'CPOT', map: 'MAP', icp: 'ICP', paco2: 'PaCO2', etco2: 'EtCO2', e: 'GCS E', v: 'GCS V', m: 'GCS M', npiL: 'NPi sinistra',
-    npiR: 'NPi destra', bis: 'BIS', sr: 'Rapporto di soppressione', sqi: 'SQI', cox: 'CO2Rx mediano', coxp: '% tempo CO2Rx ≥ 0,25', dur: 'Durata (min)', onsdR: 'ONSD destro', onsdL: 'ONSD sinistro', dv: 'Volume del bolo', p0: 'ICP basale (P0)', pp: 'ICP di picco (Pp)', pvi: 'PV index', tilb: 'TIL Basic', tilm: 'Terapie registrate (codice)', p2p1: 'P2/P1', ttp: 'Tempo a P1', amp: 'Ampiezza del polso', fus: '% blocchi con P1 e P2 fusi', prx: 'PRx mediano', prxp: '% tempo PRx > 0,25', lax: 'LAx mediano', laxp: '% tempo LAx > 0,25', cpp: 'CPP medio', cppopt: 'CPPopt', cppco2: 'CPP al massimo CO2Rx', dose: 'Dose di ICP', pcti: '% tempo ICP sopra soglia', thr: 'Soglia di ICP', vs: 'Vs', vd: 'Vd', vm: 'Vm' };
+    npiR: 'NPi destra', bis: 'BIS', sr: 'Rapporto di soppressione', sqi: 'SQI', cox: 'CO2Rx mediano', coxp: '% tempo CO2Rx ≥ 0,25', dur: 'Durata (min)', ini: 'Inizio (minuto del giorno)', onsdR: 'ONSD destro', onsdL: 'ONSD sinistro', dv: 'Volume del bolo', p0: 'ICP basale (P0)', pp: 'ICP di picco (Pp)', pvi: 'PV index', tilb: 'TIL Basic', tilm: 'Terapie registrate (codice)', p2p1: 'P2/P1', ttp: 'Tempo a P1', amp: 'Ampiezza del polso', fus: '% blocchi con P1 e P2 fusi', prx: 'PRx mediano', prxp: '% tempo PRx > 0,25', lax: 'LAx mediano', laxp: '% tempo LAx > 0,25', cpp: 'CPP medio', cppopt: 'CPPopt', cppco2: 'CPP al massimo CO2Rx', dose: 'Dose di ICP', pcti: '% tempo ICP sopra soglia', thr: 'Soglia di ICP', vs: 'Vs', vd: 'Vd', vm: 'Vm' };
 
   var state = { version: 1, current: null, cases: {} };
 
@@ -157,6 +157,14 @@
   function updateEntry(id, kind, t, v) {
     var c = cur(); if (!c) return false;
     for (var i = 0; i < c.entries.length; i++) if (c.entries[i].id === id) c.entries[i] = stampO({ id: id, t: t, k: kind, v: v, m: Date.now() });
+    sortE(c); return changed(c.id);
+  }
+  /* toglie e aggiunge più misure in un colpo solo (sintesi per giornata) */
+  function replaceEntries(drop, add) {
+    var c = cur(); if (!c) return false; var now = Date.now();
+    c.del = c.del || {}; drop.forEach(function (id) { c.del[id] = now; });
+    c.entries = c.entries.filter(function (e) { return drop.indexOf(e.id) < 0; });
+    add.forEach(function (a) { c.entries.push(stampO({ id: uid(), t: a.t, k: a.k, v: a.v, m: now })); });
     sortE(c); return changed(c.id);
   }
   function deleteEntry(id) {
@@ -327,7 +335,7 @@
   load();
   BT.store = { KEY: KEY, LIMITS: LIMITS, KINDS: KINDS, NAMES: NAMES, ID_RE: ID_RE, parseT: parseT, cur: cur, list: list, state: function () { return state; }, meta: meta,
     createCase: createCase, deleteCase: deleteCase, setCurrent: setCurrent, validate: validate, addEntry: addEntry, updateEntry: updateEntry,
-    deleteEntry: deleteEntry, exportJSON: exportJSON, exportAll: exportAll, exportCSV: exportCSV, importJSON: importJSON, markExported: markExported,
+    deleteEntry: deleteEntry, replaceEntries: replaceEntries, exportJSON: exportJSON, exportAll: exportAll, exportCSV: exportCSV, importJSON: importJSON, markExported: markExported,
     setAdm: setAdm, undoImport: undoImport, setOperator: setOperator, mk: mk, dayOf: dayOf, hmOf: hmOf, BASE: BASE, mergeCase: mergeCase, cleanCase: cleanCase, putCase: putCase, sig: sig, onChange: onChange, makeSample: makeSample,
     BEDS: BEDS, occupant: occupant, setBed: setBed, discharge: discharge, perCase: perCase,
     reset: function () { state = { version: 1, current: null, cases: {} }; drops.forEach(function (f) { f(null); }); save(); } };
