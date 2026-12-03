@@ -218,7 +218,7 @@
     S.setCurrent('ESEMPIO-SAH'); BT.showTab('cruscotto', true);
     ok(!!document.getElementById('hd-demo') && !!document.querySelector('#hd-card [data-ev="prx"]'), 'Cruscotto: sezione ad alta densità con caricamento file e pulsante «i»');
     document.getElementById('hd-demo').click();
-    var nrC = document.querySelectorAll('#hd-heat-c svg rect').length, nrP = document.querySelectorAll('#hd-heat-p svg rect').length, nk = document.querySelectorAll('#hd-card .cx-kpis .kpi').length, ntr = document.querySelectorAll('#hd-card table.reg tbody tr').length, nbar = document.querySelectorAll('#hd-ts rect.hd-bar').length;
+    var nrC = document.querySelectorAll('#hd-heat-c svg rect').length, nrP = document.querySelectorAll('#hd-heat-p svg rect').length, nk = document.querySelectorAll('#hd-card .cx-kpis .kpi').length, ntr = document.querySelectorAll('#hd-card table.reg:not(#hd-opt) tbody tr').length, nbar = document.querySelectorAll('#hd-ts rect.hd-bar').length;
     ok(document.querySelectorAll('#hd-ts svg path.sl').length >= 7 && nbar === 3 && document.querySelectorAll('#hd-ts rect.hd-bar.part').length === 2 && nrC > 5 && nrP > 3 && nk === 6 && ntr === 12 && document.querySelectorAll('#hd-curve svg circle').length >= 4, 'un solo grafico (' + document.querySelectorAll('#hd-ts svg path.sl').length + ' tracce, ' + nbar + ' blocchi di dose), mappe CO2Rx (' + nrC + ' celle) e PRx (' + nrP + '), ' + nk + ' riquadri, ' + ntr + ' righe di tabella, curva PRx–CPP');
     ok(/PRx/.test(document.getElementById('hd-ts').textContent) && /CO2Rx/.test(document.getElementById('hd-ts').textContent) && /Dose di ICP/.test(document.getElementById('hd-ts').textContent), 'PRx e CO2Rx nello stesso pannello del grafico complessivo, con la dose di ICP in basso');
     var th = document.getElementById('hd-thr'); th.value = '20'; th.dispatchEvent(new Event('change'));
@@ -440,8 +440,65 @@
         BT.trend.render(); ok(!!document.querySelector('#tab-trend [data-pid="lax"]') && /LAx 0,41/.test(document.querySelector('#tab-trend').textContent || 'LAx 0,41'), 'nei trend compare il pannello del LAx');
       }
       st.files = []; st.res = null; st.sum = null; st.start = null; X.render();
-    });
+    }).then(cppTests);
     function nfmt(x) { return isFinite(x) ? x.toFixed(2) : '–'; }
+  }
+
+  /* CPPopt dal LAx su più finestre, curva CO2Rx–CPP, fasce, limiti e confronto: segnali sintetici con ottimo noto */
+  function cppTests() {
+    var X = BT.hd, st = X.state, S = BT.store, q;
+    var U = {}, C = {}, M = {}; for (q = 50; q <= 100; q += 5) { U[q] = { s: 20 * (0.5 * Math.pow((q - 75) / 20, 2) - 0.1), n: 20 }; C[q] = { s: 20 * (0.6 - 0.5 * Math.pow((q - 70) / 20, 2)), n: 20 }; M[q] = { s: 20 * (q - 75) / 60, n: 20 }; }
+    var up = { up: true, span: 0.2, region: [-0.3, 0.6] }, down = { up: false, span: 0.1, r2: 0.5 }, bu = X.binFit(U, 220, up), bc = X.binFit(C, 220, down);
+    ok(bu.ok && Math.abs(bu.v - 75) < 1e-6 && bc.ok && Math.abs(bc.v - 70) < 1e-6 && !X.binFit(U, 220, down).ok && !X.binFit(M, 220, up).ok, 'curve per classi di CPP: minimo a 75 per la U, massimo a 70 per la U rovesciata, retta e forma sbagliata rifiutate');
+    var comp = []; for (q = 50; q <= 100; q++) comp.push({ x: q, y: 0.5 * Math.pow((q - 75) / 20, 2) });
+    var L1 = X.limitsOf(comp, 75, function (y) { return y <= 0.3; }), L2 = X.limitsOf(comp, 75, function (y) { return y <= 5; }), L3 = X.limitsOf(comp, 75, function (y) { return y < -1; });
+    ok(L1.lo === 60 && L1.hi === 90 && !L1.loOpen && !L1.hiOpen && L2.loOpen && L2.hiOpen && L2.lo === 50 && L3 === null, 'limiti di reattività: 60–90 dove la curva passa la soglia, aperti se non la passa, assenti se l\'ottimo è già dalla parte sbagliata');
+    var a1 = X.agree({ ok: true, v: 72, lim: { lo: 60, hi: 88 } }, { ok: true, v: 68, lim: { lo: 58, hi: 80 } }), a2 = X.agree({ ok: true, v: 60 }, { ok: true, v: 80 });
+    ok(a1.ok && a1.d === 4 && a1.band.lo === 67 && a1.band.hi === 73 && a1.lim.lo === 60 && a1.lim.hi === 80 && !a2.ok && a2.d === 20 && a2.band === null && X.agree({ ok: false }, { ok: true, v: 70 }) === null, 'confronto: ottimi 72 e 68 concordanti (fascia comune 67–73), 60 e 80 discordanti');
+    function rng(a) { return function () { a = (a * 16807) % 2147483647; return a / 2147483647; }; }
+    function gauss(r) { return Math.sqrt(-2 * Math.log(r())) * Math.cos(2 * Math.PI * r()); }
+    function signal(seed) {   // 48 h al minuto: accoppiamento passivo minimo a CPP 75, reattività alla CO2 massima a CPP 68
+      var r = rng(seed * 104729 + 7), t = [], map = [], icp = [], co2 = [], a = 0, e = 0, c = 0;
+      for (var i = 0; i < 2880; i++) { a = 0.8 * a + 2 * gauss(r); var slow = 90 + 15 * Math.sin(i / 170 + seed) + 6 * Math.sin(i / 61), cp = slow - 15; var k = Math.max(-0.15, Math.min(0.6, 0.5 * Math.pow((cp - 75) / 15, 2) - 0.15)); e = 0.6 * e + 0.6 * gauss(r); c = 0.9 * c + 0.8 * gauss(r);
+        t.push(i); map.push(slow + a); co2.push(36 + c); icp.push(15 + k * a + k * (slow - 90) * 0 + Math.max(0, 0.9 - 0.8 * Math.pow((cp - 68) / 18, 2)) * c + e); }
+      return { icp: { t: t, v: icp }, abp: { t: t, v: map }, co2: { t: t, v: co2 } };
+    }
+    function noise(seed) {
+      var r = rng(seed * 7919 + 13), t = [], map = [], icp = [], a = 0, b = 0, s = 0, u = 0;
+      for (var i = 0; i < 2880; i++) { a = 0.9 * a + 2.5 * gauss(r); s = 0.995 * s + 0.8 * gauss(r); b = 0.9 * b + 1.2 * gauss(r); u = 0.995 * u + 0.3 * gauss(r); t.push(i); map.push(88 + a + s); icp.push(15 + b + u); }
+      return { icp: { t: t, v: icp }, abp: { t: t, v: map } };
+    }
+    st.files = []; st.res = null; st.sum = null; st.start = { d: 1, hm: '00:00' }; st.cwin = 24; X.render(); X.run(signal(3));
+    var R = st.res, sm = st.sum;
+    ok(R && R.ix === 'lax' && sm.ixc.ok && Math.abs(sm.ixc.v - 75) <= 5 && sm.ixc.mw.n >= 12 && sm.ixc.mw.tot === 56 && sm.ixc.mw.fits.every(function (f) { return Math.abs(f.w - f.r2 * (1 - Math.tanh(f.f.c - f.f.b * f.f.b / (4 * f.f.a))) / 2) < 1e-9; }) && X.LAXT.join() === '3,5,10,20,30,60,90,120' && X.CPPH.join() === '1,2,4,6,8,12,24' && sm.cppoptPct > 50, 'CPPopt dal LAx su più finestre: ' + (sm && sm.ixc.ok ? sm.ixc.v.toFixed(1) + ' mmHg (atteso 75), ' + sm.ixc.mw.n + ' curve su ' + sm.ixc.mw.tot + ', disponibile ' + sm.cppoptPct.toFixed(0) + '% del tempo' : 'non determinabile: ' + (sm && sm.ixc.why)));
+    ok(sm.co2c.ok && Math.abs(sm.co2c.v - 68) <= 6 && sm.co2c.hours === 24 && sm.agree && sm.agree.d === Math.abs(Math.round(sm.ixc.v) - Math.round(sm.co2c.v)), 'curva CO2Rx–CPP: massimo a ' + (sm.co2c.ok ? sm.co2c.v.toFixed(1) : sm.co2c.why) + ' mmHg (atteso 68)');
+    var card = document.getElementById('hd-card'), tb = card.querySelector('#hd-opt'), rows = tb ? tb.querySelectorAll('tbody tr') : [];
+    ok(rows.length === 3 && /^LAx/.test(rows[0].textContent) && /^CO2Rx/.test(rows[1].textContent) && /In comune/.test(rows[2].textContent) && /curve su 56/.test(rows[0].textContent) && !!card.querySelector('#hd-agree') && card.querySelectorAll('#hd-curve svg .cx-band').length === 2 && card.querySelectorAll('#hd-curve svg .cx-fit').length >= 12 && /COGiTATE/.test(card.textContent) && /Beqiri 2023/.test(card.textContent), 'scheda: due curve con fascia ± 5 e limiti, tabella con LAx, CO2Rx e fascia comune, giudizio di concordanza e fonti');
+    var sel = card.querySelector('#hd-cwin'); sel.value = '12'; sel.onchange();
+    ok(st.sum.co2c.hours === 12 && /ultime 12 ore/.test(document.querySelector('#hd-opt').textContent), 'finestra del CO2Rx selezionabile (12 ore, 24 ore, tutta la registrazione)');
+    var noisy = 0; for (q = 1; q <= 6; q++) { var rn = X.analyze(noise(q)); if (rn.curve.ok && rn.curve.m === rn.n - 1) noisy++; }
+    ok(noisy <= 1, 'rumore puro (pressione e ICP indipendenti): CPPopt attuale da LAx in ' + noisy + ' registrazioni su 6');
+    S.createCase('BT-CPP', 'TBI'); X.render(); st.start = { d: 1, hm: '00:00' }; st.cwin = 24; X.run(signal(3)); document.getElementById('hd-save').click();
+    var e = S.cur().entries.filter(function (x) { return x.k === 'hd'; }).pop();
+    ok(e && e.v.lax !== undefined && Math.abs(e.v.cppopt - 75) <= 6 && Math.abs(e.v.cppco2 - 68) <= 6 && BT.trend.panels.hd.filter(function (p) { return p.id === 'cppo'; })[0].s.length === 3, 'salvataggio: CPPopt e CPP al massimo CO2Rx nel caso e nel pannello dei trend (' + (e ? e.v.cppopt + ' / ' + e.v.cppco2 : '–') + ')');
+    var dm = X.demo(1); st.files = []; X.run({ icp: dm.icp, abp: dm.abp, co2: dm.co2 });
+    var ro = document.querySelectorAll('#hd-opt tbody tr');
+    ok(st.res.ix === 'prx' && st.sum.ixc && st.sum.ix4 && /PRx su più finestre, ultime 4 ore/.test(document.getElementById('hd-card').textContent) && /più finestre/.test(ro[0].textContent) && /solo ultime 4 ore/.test(ro[1].textContent) && /^CO2Rx/.test(ro[2].textContent) && X.PRXWIN.length === 36 && X.PRXWIN[35] === 480, 'con medie a 10 secondi: CPPopt dal PRx su 36 finestre, accanto alla sola finestra di 4 ore e al CO2Rx');
+    function signal10(seed) {   // 24 h a 10 secondi, accoppiamento passivo minimo a CPP 75
+      var r = rng(seed * 104729 + 7), t = [], map = [], icp = [], nm = 0, ni = 0;
+      for (var i = 0; i < 24 * 360; i++) { var mn = i / 6, slow = 90 + 15 * Math.sin(mn / 170 + seed) + 6 * Math.sin(mn / 61); nm = 0.9 * nm + 1.2 * gauss(r); var mp = slow + nm + 4 * Math.sin(mn * 2 * Math.PI / 3.1 + seed) + 2 * Math.sin(mn * 2 * Math.PI / 1.3), cp = slow - 15, k = Math.max(-0.15, Math.min(0.6, 0.5 * Math.pow((cp - 75) / 15, 2) - 0.15)); ni = 0.5 * ni + 1.6 * gauss(r); t.push(mn); map.push(mp); icp.push(15 + k * (mp - slow) + ni); }
+      return { icp: { t: t, v: icp }, abp: { t: t, v: map } };
+    }
+    function noise10(seed) {
+      var r = rng(seed * 7919 + 13), t = [], map = [], icp = [], a = 0, b = 0, c = 0, u = 0;
+      for (var i = 0; i < 24 * 360; i++) { a = 0.9 * a + 2 * gauss(r); c = 0.9993 * c + 0.33 * gauss(r); b = 0.9 * b + gauss(r); u = 0.9993 * u + 0.12 * gauss(r); t.push(i / 6); map.push(88 + a + c); icp.push(15 + b + u); }
+      return { icp: { t: t, v: icp }, abp: { t: t, v: map } };
+    }
+    var vals = [], avail = 0, av4 = 0, n4 = 0; for (q = 1; q <= 4; q++) { var rs = X.analyze(signal10(q)); var f = rs.cppopt.filter(isFinite); avail += f.length / rs.n / 4; if (rs.curve.ok) vals.push(rs.curve.v); for (var m = 239; m < rs.n; m += 60) { n4++; if (X.cppoptAt(rs.cpp, rs.prx, m).ok) av4++; } }
+    ok(vals.length >= 3 && vals.every(function (v) { return Math.abs(v - 75) <= 6; }) && avail > av4 / n4, 'PRx su più finestre su segnale con ottimo noto (75): ' + vals.map(function (v) { return v.toFixed(1); }).join(', ') + ' mmHg; disponibile ' + (100 * avail).toFixed(0) + '% del tempo contro ' + (100 * av4 / n4).toFixed(0) + '% della sola finestra di 4 ore');
+    var nz = 0, nt = 0; for (q = 1; q <= 4; q++) { var rz = X.analyze(noise10(q)); nz += rz.cppopt.filter(isFinite).length; nt += rz.n; }
+    ok(nz / nt < 0.35, 'rumore puro a 10 secondi: il CPPopt dal PRx compare solo nel ' + (100 * nz / nt).toFixed(0) + '% del tempo');
+    S.deleteCase('BT-CPP'); st.files = []; st.res = null; st.sum = null; st.start = null; X.render();
   }
 
   var mock = (location.search.match(/[?&]mock=([^&]+)/) || [])[1];
