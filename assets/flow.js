@@ -36,7 +36,7 @@
       return '<p class="eyebrow">' + (c ? 'Nuovo caso' : 'Passo 1 di 4') + '</p><h2>' + (c ? 'Crea un nuovo caso' : 'Inizia da qui: crea il caso') + '</h2>' +
         '<p class="lead" style="margin-top:6px">Servono solo un codice anonimo e la patologia. Poi ti accompagno: quadro d\'ingresso, prime misure, panoramica.</p>' +
         '<div class="start-row"><label class="f-lab"><span class="f-name">Codice anonimo del caso</span><input type="text" id="st-id" value="' + nextId() + '" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>' +
-        '<span class="small">Fittizio: niente nomi, iniziali, date, numeri di cartella o di letto. Puoi tenere quello proposto.</span></div>' +
+        '<span class="small">Fittizio: niente nomi, iniziali, date, SDO, numeri di cartella o di letto. Puoi tenere quello proposto.</span></div>' +
         '<p class="f-name" style="margin:14px 0 8px;font-size:12.5px;color:var(--ink-2)">Patologia</p><div class="path-pick" id="st-path" role="group" aria-label="Patologia">' +
         PATHS.map(function (p) { return '<button type="button" data-p="' + p[0] + '" aria-pressed="' + (pick === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
         '<div class="f-act" style="margin-top:16px"><button class="btn primary big" id="st-create">Crea caso e inizia →</button>' +

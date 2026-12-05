@@ -30,13 +30,13 @@
     return Promise.resolve(download(name, text, type));
   }
   function readFiles(list, mode, done) {
-    var files = Array.prototype.slice.call(list || []), res = { ok: 0, err: [], ids: [] };
+    var files = Array.prototype.slice.call(list || []), res = { ok: 0, err: [], ids: [], renamed: [] };
     if (!files.length) return done(res);
     var i = 0;
     (function next() {
       if (i >= files.length) return done(res);
       var f = files[i++], rd = new FileReader();
-      rd.onload = function () { var r = S.importJSON(String(rd.result), mode); if (r.ok) { res.ok += r.ids.length; res.ids = res.ids.concat(r.ids); } else res.err.push(f.name + ': ' + r.err); next(); };
+      rd.onload = function () { var r = S.importJSON(String(rd.result), mode); if (r.ok) { res.ok += r.ids.length; res.ids = res.ids.concat(r.ids); res.renamed = res.renamed.concat(r.renamed || []); } else res.err.push(f.name + ': ' + r.err); next(); };
       rd.onerror = function () { res.err.push(f.name + ': lettura non riuscita'); next(); };
       rd.readAsText(f);
     })();
@@ -45,14 +45,14 @@
 
   /* ================= cifratura e GitHub ================= */
   var SK = 'braintrack.sync.v1';
-  var cfg = { enabled: false, owner: '', repo: '', branch: 'main', token: '', rememberToken: true, rememberPass: false, passphrase: '', salt: null, it: 310000, sha: {} };
+  var cfg = { enabled: false, owner: '', repo: '', branch: 'main', token: '', rememberToken: true, rememberPass: false, passphrase: '', salt: null, it: 310000, sha: {}, path: {}, v: 2 };
   var mock = (location.search.match(/[?&]mock=([^&]+)/) || [])[1];
   var API = mock ? decodeURIComponent(mock) : 'https://api.github.com';
   var key = null, status = { s: 'off', t: 'Archivio online non collegato' }, busy = false, timer = null, lastOk = null;
   var enc = new TextEncoder(), dec = new TextDecoder();
 
   function loadCfg() {
-    try { var r = JSON.parse(localStorage.getItem(SK) || 'null'); if (r) Object.keys(r).forEach(function (k) { cfg[k] = r[k]; }); } catch (e) { /* impostazioni non leggibili */ }
+    try { var r = JSON.parse(localStorage.getItem(SK) || 'null'); if (r) { Object.keys(r).forEach(function (k) { cfg[k] = r[k]; }); if (!r.v) { cfg.sha = {}; cfg.path = {}; cfg.v = 2; } } } catch (e) { /* impostazioni non leggibili */ }
     try { var t = sessionStorage.getItem(SK + '.t'), p = sessionStorage.getItem(SK + '.p'); if (t) cfg.token = t; if (p) cfg.passphrase = p; } catch (e) { /* sessione non disponibile */ }
   }
   function persist() {
@@ -78,7 +78,7 @@
   function decrypt(f) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, key, unb64(f.ct)).then(function (pt) { return JSON.parse(dec.decode(pt)); }); }
 
   function gh(method, path, body) {
-    var init = { method: method, headers: { 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } };
+    var init = { method: method, cache: 'no-store', headers: { 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } };
     if (body) { init.body = JSON.stringify(body); init.headers['Content-Type'] = 'application/json'; }
     return fetch(API + path, init).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (j === null || typeof j !== 'object') j = {}; j.status = r.status; return j; });
@@ -92,7 +92,7 @@
   }
   function fileJson(j) { return JSON.parse(dec.decode(unb64(String(j.content || '').replace(/\s/g, '')))); }
 
-  function setStatus(s, t) { status = { s: s, t: t }; renderStatus(); }
+  function setStatus(s, t) { status = { s: s, t: t }; renderStatus(); var w = $('#wd-sync'); if (w) w.innerHTML = badge(); }
   function fail(msg) { setStatus('err', msg); return Promise.resolve(false); }
 
   function createMeta() {
@@ -107,6 +107,7 @@
     if (!window.crypto || !crypto.subtle) return fail('Questo browser non supporta la cifratura: serve una connessione sicura (https).');
     if (cfg.passphrase.length < 10) return fail('La passphrase deve avere almeno 10 caratteri.');
     setStatus('busy', 'Collegamento in corso…');
+    if (cfg.of !== cfg.owner + '/' + cfg.repo) { cfg.sha = {}; cfg.path = {}; S.meta().conflicts = {}; cfg.of = cfg.owner + '/' + cfg.repo; }   // archivio diverso: si riparte da zero
     return gh('GET', rp('')).then(function (r) {
       if (r.status === 401) throw new Error('Token non valido o scaduto.');
       if (r.status === 404) throw new Error('Repository non trovato, oppure il token non ha accesso a quel repository.');
@@ -128,58 +129,142 @@
     return deriveKey(cfg.passphrase, cfg.salt, cfg.it).then(function (k) { key = k; return syncAll(); });
   }
 
-  function pullOne(id, path, remoteSha) {
+  /* ogni scheda sta in un file il cui nome è il suo identificativo casuale: nell'archivio non compare nemmeno il codice */
+  function pathOf(c) { return cfg.path[c.uid] || 'cases/' + c.uid + '.json'; }
+  function conflicted(code) { var k = S.meta().conflicts; return Object.keys(k).some(function (u) { return k[u].code === code; }); }
+  var incoming = false;   // dall'archivio è arrivato qualcosa che cambia ciò che si vede
+  /* un file letto dall'archivio: scheda aggiornata, scheda nuova, cancellazione, oppure stesso codice usato per una scheda diversa */
+  function absorb(obj, path, sha) {
+    var m = S.meta();
+    if (obj && obj.gone && obj.uid) {
+      delete m.conflicts[obj.uid]; cfg.path[obj.uid] = path; cfg.sha[path] = sha;
+      var gone = S.findUid(obj.uid); if (!gone) return;
+      if (S.lastMod(S.state().cases[gone]) <= obj.ts) { S.removeLocal(gone); incoming = true; } else m.dirty[gone] = true;   // modificata dopo la cancellazione: resta
+      return;
+    }
+    var remote = S.cleanCase(obj); if (!remote) throw new Error('Una scheda dell\'archivio non è valida.');
+    if (!remote.uid) remote.uid = S.legacyUid(remote);
+    delete m.conflicts[remote.uid];
+    cfg.path[remote.uid] = path; cfg.sha[path] = sha;
+    if (m.gone.some(function (g) { return g.uid === remote.uid && g.ts >= S.lastMod(remote); })) return;   // cancellata qui e non ancora comunicata
+    var code = S.findUid(remote.uid) || (S.state().cases[remote.id] ? remote.id : null), local = code && S.state().cases[code];
+    if (local && !S.sameRecord(local, remote)) { m.conflicts[remote.uid] = { code: code, remote: remote, path: path, sha: sha }; incoming = true; return; }
+    if (!local) { S.putCase(remote, false); incoming = true; return; }
+    var merged = S.mergeCase(local, remote), want = (remote.idts || 0) > (local.idts || 0) ? remote.id : code;
+    if (want !== code && S.renameCase(code, want)) code = want;
+    merged.id = code;
+    if (S.sig(merged) !== S.sig(local)) incoming = true;
+    S.putCase(merged, S.sig(merged) !== S.sig(remote));   // se l'unione contiene qualcosa che l'archivio non ha, va rimandata
+  }
+  function pullFile(path) {
     return getFile(path).then(function (f) {
-      if (f.status !== 200) throw new Error('Lettura di ' + id + ' non riuscita (errore ' + f.status + ').');
-      return decrypt(fileJson(f)).then(function (obj) {
-        var remote = S.cleanCase(obj); if (!remote) throw new Error('Caso ' + id + ' non valido nell\'archivio.');
-        var local = S.state().cases[id], merged = local ? S.mergeCase(local, remote) : remote;
-        S.putCase(merged, S.sig(merged) !== S.sig(remote));   // se l'unione contiene qualcosa che l'archivio non ha, va rimandata
-        cfg.sha[id] = f.sha;
-      }, function () { throw new Error('Impossibile decifrare ' + id + ': passphrase diversa o file alterato.'); });
+      if (f.status !== 200) throw new Error('Lettura di una scheda non riuscita (errore ' + f.status + ').');
+      return decrypt(fileJson(f)).then(function (obj) { absorb(obj, path, f.sha); }, function () { throw new Error('Impossibile decifrare una scheda: passphrase diversa o file alterato.'); });
     });
   }
-  function pushOne(id, retry) {
-    var c = S.state().cases[id]; if (!c) return Promise.resolve();
-    return encrypt(c).then(function (blob) { return putFile('cases/' + id + '.json', blob, cfg.sha[id], 'aggiornamento caso'); }).then(function (r) {
-      if (r.status === 200 || r.status === 201) { cfg.sha[id] = r.content && r.content.sha; delete S.meta().dirty[id]; return; }
+  function pushOne(code, retry) {
+    var c = S.state().cases[code]; if (!c || c.sample || conflicted(code)) return Promise.resolve();
+    var path = pathOf(c);
+    return encrypt(c).then(function (blob) { return putFile(path, blob, cfg.sha[path], 'aggiornamento caso'); }).then(function (r) {
+      if (r.status === 200 || r.status === 201) { cfg.sha[path] = r.content && r.content.sha; cfg.path[c.uid] = path; delete S.meta().dirty[code]; return; }
       if ((r.status === 409 || r.status === 422) && !retry) {   // qualcun altro ha scritto nel frattempo: unisci e riprova
-        return getFile('cases/' + id + '.json').then(function (f) { if (f.status === 200) return pullOne(id, 'cases/' + id + '.json', f.sha); delete cfg.sha[id]; }).then(function () { return pushOne(id, true); });
+        return getFile(path).then(function (f) { if (f.status === 200) return pullFile(path); delete cfg.sha[path]; }).then(function () { var now = S.findUid(c.uid); if (now) return pushOne(now, true); });
       }
-      throw new Error('Salvataggio di ' + id + ' non riuscito (errore ' + r.status + ').');
+      throw new Error('Salvataggio di ' + code + ' non riuscito (errore ' + r.status + ').');
     });
   }
+  /* comunica una cancellazione: il file della scheda diventa un avviso cifrato «cancellata» */
+  function pushGone(g) {
+    var path = cfg.path[g.uid];
+    function done() { var m = S.meta(); m.gone = m.gone.filter(function (x) { return x.uid !== g.uid || x.ts !== g.ts; }); }
+    return getFile(path).then(function (f) {
+      if (f.status !== 200 && f.status !== 404) throw new Error('Cancellazione non comunicata (errore ' + f.status + ').');
+      var before = f.status === 200 ? decrypt(fileJson(f)) : Promise.resolve(null);
+      return before.then(function (obj) {
+        var rc = obj && !obj.gone ? S.cleanCase(obj) : null;
+        if (rc && S.lastMod(rc) > g.ts) { done(); absorb(obj, path, f.sha); return; }   // altrove è stata modificata dopo: resta
+        return encrypt({ gone: true, uid: g.uid, ts: g.ts }).then(function (blob) { return putFile(path, blob, f.status === 200 ? f.sha : undefined, 'rimuovi caso'); }).then(function (r) {
+          if (r.status !== 200 && r.status !== 201) throw new Error('Cancellazione non comunicata (errore ' + r.status + ').');
+          cfg.sha[path] = r.content && r.content.sha; cfg.path[g.uid] = path; done();
+        });
+      });
+    });
+  }
+  /* dopo la lettura: un codice «da decidere» la cui scheda locale non c'è più (cancellata altrove) non è più un conflitto */
+  function settle() {
+    var m = S.meta(); Object.keys(m.conflicts).forEach(function (u) { var k = m.conflicts[u]; if (!S.state().cases[k.code]) { delete m.conflicts[u]; S.putCase(k.remote, false); incoming = true; } });
+  }
+  function redraw() { if (BT.trend) BT.trend.render(); if (BT.ward) BT.ward.render(); if (BT.flow) BT.flow.refresh(); }
   function syncAll() {
     if (busy || !key) return Promise.resolve(false);
-    busy = true; setStatus('busy', 'Sincronizzazione in corso…');
+    busy = true; incoming = false; lastTry = Date.now(); setStatus('busy', 'Sincronizzazione in corso…');
+    S.meta().gone = S.meta().gone.filter(function (g) { return cfg.path[g.uid]; });   // si comunicano solo le cancellazioni di schede che questo dispositivo aveva già visto nell'archivio: non cancella copie altrui
     return gh('GET', rp('/contents/cases?ref=' + encodeURIComponent(cfg.branch))).then(function (l) {
       var files = l.status === 404 ? [] : Array.isArray(l) ? l : null;
       if (!files) throw new Error('Elenco dell\'archivio non leggibile (errore ' + l.status + ').');
       return files.reduce(function (p, f) {
-        return p.then(function () {
-          var id = String(f.name).replace(/\.json$/, '');
-          if (!S.ID_RE.test(id) || (cfg.sha[id] === f.sha && !S.meta().dirty[id])) return;
-          return pullOne(id, f.path, f.sha);
-        });
+        return p.then(function () { if (!/\.json$/.test(f.name) || cfg.sha[f.path] === f.sha) return; return pullFile(f.path); });
       }, Promise.resolve());
     }).then(function () {
-      var ids = S.list().filter(function (id) { return S.meta().dirty[id] || cfg.sha[id] === undefined; });
-      return ids.reduce(function (p, id) { return p.then(function () { return pushOne(id); }); }, Promise.resolve());
-    }).then(function () { persist(); S.markExported = S.markExported; lastOk = new Date().toISOString(); setStatus('ok', 'Sincronizzato'); busy = false; if (BT.trend) BT.trend.render(); if (BT.ward) BT.ward.render(); return true; },
-      function (e) { busy = false; persist(); return fail(/Failed to fetch|NetworkError/i.test(e.message) ? 'Nessuna connessione: le modifiche restano su questo dispositivo e si sincronizzano appena torna la rete.' : e.message); });
+      settle();
+      return S.meta().gone.slice().reduce(function (p, g) { return p.then(function () { return pushGone(g); }); }, Promise.resolve());
+    }).then(function () {
+      var codes = S.list().filter(function (id) { var c = S.state().cases[id]; return !c.sample && (S.meta().dirty[id] || cfg.sha[pathOf(c)] === undefined); });
+      return codes.reduce(function (p, id) { return p.then(function () { return pushOne(id); }); }, Promise.resolve());
+    }).then(function () { S.touch(null, true); persist(); lastOk = new Date().toISOString(); var n = Object.keys(S.meta().conflicts).length; setStatus(n ? 'lock' : 'ok', n ? 'Sincronizzato, tranne ' + n + (n === 1 ? ' codice da decidere' : ' codici da decidere') : 'Sincronizzato'); busy = false; if (incoming) redraw(); return true; },
+      function (e) { busy = false; persist(); if (incoming) redraw(); return fail(/Failed to fetch|NetworkError/i.test(e.message) ? 'Nessuna connessione: le modifiche restano su questo dispositivo e si sincronizzano appena torna la rete.' : e.message); });
   }
-  function removeRemote(id) {
-    if (!cfg.enabled || !key) return Promise.resolve();
-    return getFile('cases/' + id + '.json').then(function (f) {
-      if (f.status !== 200) return; delete cfg.sha[id];
-      return gh('DELETE', rp('/contents/cases/' + id + '.json'), { message: 'rimuovi caso', sha: f.sha, branch: cfg.branch });
-    }).then(function () { persist(); }, function () { /* offline: resta nell'archivio, si può eliminare da GitHub */ });
+  /* aggiornamento leggero: al ritorno sull'app, aprendo il reparto e ogni due minuti */
+  var lastTry = 0;
+  function soft() { if (cfg.enabled && key && !busy && Date.now() - lastTry > 15000) syncAll(); }
+
+  /* ---------- stesso codice per due schede diverse: decide chi usa l'app ---------- */
+  function resolve(uid, how) {
+    var m = S.meta(), k = m.conflicts[uid]; if (!k) return Promise.resolve(false);
+    var local = S.state().cases[k.code]; delete m.conflicts[uid];
+    if (!local) S.putCase(k.remote, false);
+    else if (how === 'both') { S.renameCase(k.code, S.freeCode(k.code)); S.putCase(k.remote, false); }
+    else if (how === 'merge') { var mg = S.mergeCase(local, k.remote); mg.id = k.code; mg.uid = k.remote.uid; if (cfg.path[local.uid]) S.markGone(local.uid, k.code); S.putCase(mg, true); }
+    else if (how === 'online') { if (cfg.path[local.uid]) S.markGone(local.uid, k.code); S.removeLocal(k.code); S.putCase(k.remote, false); }
+    else if (how === 'local') { S.markGone(uid, k.code); m.dirty[k.code] = true; }
+    S.touch(null); redraw(); renderArchivio(); return syncAll().then(function (r) { renderArchivio(); return r; });
   }
-  function disconnect() { cfg.enabled = false; cfg.token = ''; cfg.passphrase = ''; cfg.sha = {}; key = null; persist(); try { sessionStorage.removeItem(SK + '.t'); sessionStorage.removeItem(SK + '.p'); } catch (e) { /* niente */ } setStatus('off', 'Archivio online non collegato'); renderArchivio(); }
+  function describe(c) {
+    var P = { TBI: 'Trauma cranico', SAH: 'Emorragia subaracnoidea', ICH: 'Emorragia intracerebrale', ISC: 'Ictus ischemico', ALT: 'Altro' }, last = c.entries.length ? c.entries[c.entries.length - 1].t : null;
+    return P[c.pathology] + ' · ' + c.entries.length + (c.entries.length === 1 ? ' misura' : ' misure') + (last ? ', fino a G' + S.dayOf(last) : '') + (c.stay && c.stay.out ? ' · archiviato' : c.stay && c.stay.bed ? ' · letto ' + c.stay.bed : '');
+  }
+  function conflictsHtml() {
+    var m = S.meta();
+    return Object.keys(m.conflicts).map(function (uid) {
+      var k = m.conflicts[uid], l = S.state().cases[k.code]; if (!l) return '';
+      function b(how, txt, cls, warn) { return '<button type="button" class="btn' + cls + '" data-cf="' + uid + '" data-how="' + how + '"' + (warn ? ' data-warn="' + warn + '"' : '') + '>' + txt + '</button>'; }
+      return '<div class="card cf" data-code="' + k.code + '"><p class="eyebrow">Da decidere</p><h3>Il codice ' + k.code + ' è usato per due schede diverse</h3>' +
+        '<p class="small"><b>Su questo dispositivo:</b> ' + describe(l) + '<br><b>Nell\'archivio online:</b> ' + describe(k.remote) + '</p>' +
+        '<p class="small">Finché non decidi, la scheda di questo dispositivo non viene inviata e nulla viene mescolato.</p><div class="f-act">' +
+        b('both', 'Sono due pazienti: tienili entrambi (questo diventa ' + S.freeCode(k.code) + ')', ' primary') +
+        b('merge', 'È lo stesso paziente: unisci le misure', '', 'Conferma: le due schede diventano una sola') +
+        b('online', 'Sovrascrivi questo con quello online', '', 'Conferma: i dati di ' + k.code + ' su questo dispositivo si perdono') +
+        b('local', 'Sovrascrivi quello online con questo', '', 'Conferma: i dati di ' + k.code + ' nell\'archivio si perdono') + '</div></div>';
+    }).join('');
+  }
+  function badge() {
+    if (!cfg.enabled) return '<span class="pill">Solo su questo dispositivo</span> <button type="button" class="lnk" data-tab="archivio">Collega l\'archivio online per avere gli stessi pazienti ovunque</button>';
+    if (!key) return '<span class="pill warn">Archivio online in pausa</span> <button type="button" class="lnk" data-tab="archivio">Inserisci la passphrase per aggiornare</button>';
+    return '<span class="pill ' + ({ ok: 'ok', busy: 'new', err: 'crit', lock: 'warn', off: '' })[status.s] + '">' + esc(status.t) + (status.s === 'ok' && lastOk ? ' · ' + ago(lastOk) : '') + '</span> <button type="button" class="lnk" data-sync="now">Aggiorna ora</button>';
+  }
+  document.addEventListener('click', function (e) {
+    var c = e.target.closest('[data-cf]');
+    if (c) { if (c.dataset.warn && !c.dataset.armed) { c.dataset.armed = '1'; c.textContent = c.dataset.warn; c.classList.add('danger'); return; } resolve(c.dataset.cf, c.dataset.how); return; }
+    if (e.target.closest('[data-sync="now"]')) syncAll().then(function () { redraw(); });
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) soft(); });
+  window.addEventListener('focus', soft);
+  setInterval(function () { if (!document.hidden) soft(); }, 120000);
+  function disconnect() { cfg.enabled = false; cfg.token = ''; cfg.passphrase = ''; cfg.sha = {}; cfg.path = {}; S.meta().conflicts = {}; key = null; persist(); try { sessionStorage.removeItem(SK + '.t'); sessionStorage.removeItem(SK + '.p'); } catch (e) { /* niente */ } setStatus('off', 'Archivio online non collegato'); renderArchivio(); }
 
   S.onChange(function () { if (cfg.enabled && key) { clearTimeout(timer); timer = setTimeout(syncAll, 2500); } });
   window.addEventListener('online', function () { if (cfg.enabled && key) syncAll(); });
-  BT.sync = { status: function () { return status; }, connect: connect, syncAll: syncAll, removeRemote: removeRemote, disconnect: disconnect, resume: resume, cfg: cfg, enabled: function () { return cfg.enabled && !!key; },
+  BT.sync = { status: function () { return status; }, connect: connect, syncAll: syncAll, soft: soft, resolve: resolve, badge: badge, conflictsHtml: conflictsHtml, disconnect: disconnect, resume: resume, cfg: cfg, enabled: function () { return cfg.enabled && !!key; },
     _crypto: { encrypt: function (o) { return encrypt(o); }, decrypt: function (f) { return decrypt(f); }, setKey: function (p, s) { return deriveKey(p, s, 1000).then(function (k) { key = k; }); } } };
 
   /* ================= installazione ================= */
@@ -201,8 +286,8 @@
     var host = $('#ar-root'); if (!host) return;
     var on = cfg.enabled, ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     host.innerHTML =
-      '<div class="ar-grid">' +
-      '<div class="card"><h3>Dove stanno i dati</h3><ul class="ul"><li><b>Su questo dispositivo:</b> sempre, nel browser. Funziona anche senza rete.</li><li><b>In un file:</b> esporti un file e lo importi su un altro PC o sul telefono. Nessun account, nessuna rete.</li><li><b>Archivio online cifrato (opzionale):</b> i dati si sincronizzano tra tutti i tuoi dispositivi tramite un repository GitHub privato. Arrivano già cifrati: GitHub non può leggerli.</li></ul>' +
+      conflictsHtml() + '<div class="ar-grid">' +
+      '<div class="card"><h3>Dove stanno i dati</h3><ul class="ul"><li><b>Su questo dispositivo:</b> sempre, nel browser. Funziona anche senza rete.</li><li><b>In un file:</b> esporti un file e lo importi su un altro PC o sul telefono. Nessun account, nessuna rete.</li><li><b>Archivio online cifrato (opzionale):</b> i dati si sincronizzano tra tutti i tuoi dispositivi tramite un repository GitHub privato. Arrivano già cifrati, in file con nomi casuali: GitHub non può leggerli.</li></ul>' +
       '<p class="small" style="margin-top:10px">Inserisci solo dati anonimizzati. Evita date che permettano di risalire al paziente: la cifratura protegge i file, non sostituisce l\'anonimizzazione.</p></div>' +
 
       '<div class="card"><h3>Archivio online cifrato</h3><p class="small">Stato: <span id="ar-status" class="pill">…</span></p>' +
@@ -234,8 +319,9 @@
   }
   function msg(t, bad) { var m = $('#ar-msg'); if (m) { m.textContent = t; m.className = 'small ' + (bad ? 'bad' : ''); } }
   function importDone(res) {
-    msg(res.ok ? 'Importati ' + res.ok + ' casi.' + (res.err.length ? ' Problemi: ' + res.err.join(' · ') : '') : (res.err.join(' · ') || 'Nessun file selezionato.'), !res.ok);
-    if (res.ok) { if (BT.trend) BT.trend.render(); if (BT.flow) BT.flow.refresh(); renderArchivio(); }
+    var rn = res.renamed && res.renamed.length ? ' Stesso codice ma scheda diversa, quindi tenute entrambe: ' + res.renamed.join(', ') + '.' : '';
+    msg(res.ok ? 'Importati ' + res.ok + ' casi.' + rn + (res.err.length ? ' Problemi: ' + res.err.join(' · ') : '') : (res.err.join(' · ') || 'Nessun file selezionato.'), !res.ok);
+    if (res.ok) { if (BT.trend) BT.trend.render(); if (BT.flow) BT.flow.refresh(); renderArchivio(); msg('Importati ' + res.ok + ' casi.' + rn); }
   }
   function bindArchivio() {
     var on_ = function (id, fn) { var e = $(id); if (e) e.onclick = fn; };
@@ -259,7 +345,7 @@
       drop.addEventListener('drop', function (e) { readFiles(e.dataTransfer.files, $('#ar-replace').checked ? 'replace' : 'merge', importDone); });
     }
     on_('#ar-show', function () { $('#ar-text').value = S.exportAll(); $('#ar-text').select(); try { if (navigator.clipboard) navigator.clipboard.writeText($('#ar-text').value); } catch (e) { /* si può copiare a mano */ } S.markExported(); });
-    on_('#ar-paste', function () { var r = S.importJSON($('#ar-text').value, $('#ar-replace').checked ? 'replace' : 'merge'); importDone(r.ok ? { ok: r.ids.length, err: [] } : { ok: 0, err: [r.err] }); });
+    on_('#ar-paste', function () { var r = S.importJSON($('#ar-text').value, $('#ar-replace').checked ? 'replace' : 'merge'); importDone(r.ok ? { ok: r.ids.length, err: [], renamed: r.renamed } : { ok: 0, err: [r.err] }); });
   }
 
   loadCfg();

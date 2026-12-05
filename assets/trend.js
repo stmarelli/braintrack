@@ -418,7 +418,7 @@
     var c = S.cur(), list = S.list();
     $('#case-sel').innerHTML = list.length ? list.map(function (id) { return '<option value="' + id + '"' + (c && c.id === id ? ' selected' : '') + '>' + id + (BT.ward.where(id) ? ' · ' + BT.ward.where(id).toLowerCase() : '') + (S.state().cases[id].sample ? ' (esempio simulato)' : '') + '</option>'; }).join('') : '<option value="">nessun caso</option>';
     $('#case-meta').innerHTML = c ? PATHS[c.pathology] + ' · ' + c.entries.length + ' misure' + (c.sample ? ' · <span class="pill warn">Dati simulati</span>' : '') : 'Nessun caso: creane uno o carica l\'esempio.';
-    $('#case-del').textContent = delArmed ? 'Conferma eliminazione' : 'Elimina caso';
+    $('#case-del').textContent = delArmed ? (BT.sync && BT.sync.enabled() ? 'Conferma: elimina su tutti i dispositivi' : 'Conferma eliminazione') : 'Elimina caso';
     $('#case-del').className = 'btn' + (delArmed ? ' danger' : '');
     $('#case-del').disabled = !c;
     $$('#tr-range [data-r]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.r === range); });
@@ -438,7 +438,7 @@
     $('#case-sample').onclick = function () { S.makeSample(); barMsg('Caricato un caso simulato: serve solo a vedere come funziona.'); renderAll(); };
     $('#case-del').onclick = function () {
       if (!delArmed) { delArmed = true; renderBar(); setTimeout(function () { delArmed = false; renderBar(); }, 4000); return; }
-      var gone = S.cur().id; S.deleteCase(gone); if (BT.sync) BT.sync.removeRemote(gone); delArmed = false; renderAll();
+      var gone = S.cur().id; S.deleteCase(gone); delArmed = false; renderAll();
     };
     $('#exp-json').onclick = function () { if (S.cur()) BT.files.saveFile('braintrack-' + S.cur().id + '.json', S.exportJSON(), 'application/json').then(function (r) { if (r === 'share' || r === 'download') { S.markExported(); } else if (r === 'fail') barMsg('Download non riuscito: usa la scheda Archivio.', true); }); };
     $('#exp-csv').onclick = function () { if (S.cur()) BT.files.saveFile('braintrack-' + S.cur().id + '.csv', '\ufeff' + S.exportCSV(), 'text/csv'); };

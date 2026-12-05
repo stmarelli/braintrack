@@ -41,7 +41,37 @@
       if (raw) { var s = JSON.parse(raw); if (s && s.cases) state = s; }
     } catch (e) { /* archivio non disponibile: l'app parte vuota */ }
     if (!state.current || !state.cases[state.current]) state.current = Object.keys(state.cases)[0] || null;
+    var old = Object.keys(state.cases).filter(function (k) { return !state.cases[k].uid; });
+    if (old.length) { old.forEach(function (k) { state.cases[k].uid = legacyUid(state.cases[k]); }); save(); }
   }
+
+  /* ---- identificativo nascosto di ogni scheda: distingue due pazienti che per caso hanno lo stesso codice (è un numero casuale, non dice nulla del paziente) ---- */
+  var UID_RE = /^[a-f0-9]{16}$/;
+  function hex8(n) { return ('0000000' + (n >>> 0).toString(16)).slice(-8); }
+  function newUid() {
+    var a = [0, 0];
+    if (window.crypto && crypto.getRandomValues) { var u = new Uint32Array(2); crypto.getRandomValues(u); a = [u[0], u[1]]; }
+    else a = [Math.random() * 4294967296, Math.random() * 4294967296];
+    return hex8(a[0]) + hex8(a[1]);
+  }
+  /* schede nate prima di questa versione: l'identificativo si ricava dalla misura più antica, così le copie della stessa scheda su due dispositivi coincidono */
+  function legacyUid(c) {
+    var ids = (c.entries || []).map(function (e) { return e.id; }).concat(Object.keys(c.del || {})).sort();
+    var seed = ids[0] || (c.adm && c.adm.ts ? c.id + '@' + c.adm.ts : '');
+    if (!seed) return newUid();
+    function fnv(t, h) { for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h; }
+    return hex8(fnv(seed, 2166136261)) + hex8(fnv(seed + '#', 84696351));
+  }
+  /* due versioni sono la stessa scheda se hanno lo stesso identificativo o almeno una misura in comune */
+  function sameRecord(a, b) {
+    if (a.sample || b.sample) return !!(a.sample && b.sample);
+    if (a.uid && a.uid === b.uid) return true;
+    var ids = {}; (a.entries || []).forEach(function (e) { ids[e.id] = 1; }); Object.keys(a.del || {}).forEach(function (k) { ids[k] = 1; });
+    return (b.entries || []).some(function (e) { return ids[e.id]; }) || Object.keys(b.del || {}).some(function (k) { return ids[k]; });
+  }
+  function findUid(uid) { return uid ? Object.keys(state.cases).filter(function (k) { return state.cases[k].uid === uid; })[0] || null : null; }
+  function freeCode(base) { base = String(base).slice(0, 20); var i = 2; while (state.cases[base + '-' + i]) i++; return base + '-' + i; }
+  function lastMod(c) { return (c.entries || []).reduce(function (m, e) { return Math.max(m, e.m || 0); }, Math.max((c.adm && c.adm.ts) || 0, (c.stay && c.stay.ts) || 0, c.idts || 0)); }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch (e) { return false; }
   }
@@ -57,22 +87,22 @@
   function list() { return Object.keys(state.cases).sort(); }
 
   /* ---- posto letto e archivio: solo numeri e scelte da elenco; quando il caso va in archivio il numero del letto si cancella ---- */
-  var BEDS = 8, WHY = ['fine', 'trasf', 'dec', 'altro'];
+  var BEDS = [4, 5, 6, 7, 8, 9], WHY = ['fine', 'trasf', 'dec', 'altro'];   // numeri dei posti letto del reparto
   function cleanStay(s) {
     if (!s || typeof s !== 'object') return undefined;
     var o = { bed: 0, out: !!s.out, ts: (typeof s.ts === 'number' && isFinite(s.ts)) ? s.ts : 0 };
-    if (!o.out && s.bed >= 1 && s.bed <= BEDS && s.bed === Math.floor(s.bed)) o.bed = s.bed;
+    if (!o.out && BEDS.indexOf(s.bed) >= 0) o.bed = s.bed;
     if (o.out && WHY.indexOf(s.why) >= 0) o.why = s.why;
     return o;
   }
   /* chi occupa un letto: se due dispositivi lo hanno dato a due casi diversi, vale l'assegnazione più recente */
   function occupant(bed) {
-    var best = null;
+    var best = null; if (BEDS.indexOf(bed) < 0) return null;
     list().forEach(function (id) { var s = state.cases[id].stay; if (s && !s.out && s.bed === bed && (!best || s.ts > state.cases[best].stay.ts)) best = id; });
     return best;
   }
   function setBed(id, bed) {
-    var c = state.cases[id]; if (!c || !(bed >= 1 && bed <= BEDS)) return false;
+    var c = state.cases[id]; if (!c || BEDS.indexOf(bed) < 0) return false;
     var o = occupant(bed); if (o && o !== id) return false;
     c.stay = { bed: bed, out: false, ts: Date.now() }; changed(id); return true;
   }
@@ -82,11 +112,12 @@
   }
   /* stato di lavoro di una scheda (file caricati, risultati calcolati): resta legato al caso con cui è nato, solo in memoria,
      così passando da un letto all'altro non si vedono né si salvano i tracciati di un altro paziente */
-  var drops = [];
+  var drops = [], moves = [];
   function perCase(st) {
     var blank = JSON.stringify(st), bag = {}, owner = '';
     function fill(x) { Object.keys(st).forEach(function (k) { delete st[k]; }); Object.keys(x).forEach(function (k) { st[k] = x[k]; }); }
     drops.push(function (id) { if (id === null) bag = {}; else delete bag[id]; if (id === null || id === owner) { fill(JSON.parse(blank)); owner = null; } });
+    moves.push(function (from, to) { if (bag[from]) { bag[to] = bag[from]; delete bag[from]; } if (owner === from) owner = to; });   // cambio di codice: i file seguono la scheda
     return function () {   // da chiamare prima di leggere o scrivere lo stato; vero se è cambiato paziente
       var id = state.current || '';
       if (id === owner) return false;
@@ -100,11 +131,20 @@
     id = String(id || '').trim();
     if (!ID_RE.test(id)) return { ok: false, err: 'Il codice deve avere 2–24 caratteri (lettere, numeri, trattino) e non può contenere nomi o date di nascita.' };
     if (state.cases[id]) return { ok: false, err: 'Esiste già un caso con questo codice.' };
-    state.cases[id] = { id: id, pathology: pathology || 'ALT', created: '', entries: [], del: {} };
+    state.cases[id] = { id: id, uid: newUid(), pathology: pathology || 'ALT', created: '', entries: [], del: {} };
     state.current = id; changed(id);
     return { ok: true };
   }
-  function deleteCase(id) { delete state.cases[id]; delete meta().dirty[id]; state.current = Object.keys(state.cases)[0] || null; drops.forEach(function (f) { f(id); }); changed(null); }
+  /* toglie una scheda da questo dispositivo senza chiedere agli altri di cancellarla */
+  function removeLocal(id) { delete state.cases[id]; delete meta().dirty[id]; if (state.current === id || !state.cases[state.current]) state.current = Object.keys(state.cases)[0] || null; drops.forEach(function (f) { f(id); }); return save(); }
+  /* richiesta di cancellazione da propagare agli altri dispositivi tramite l'archivio online */
+  function markGone(uid, id) { if (uid) meta().gone.push({ uid: uid, id: id, ts: Date.now() }); }
+  function deleteCase(id) { var c = state.cases[id]; if (c && !c.sample) markGone(c.uid, id); removeLocal(id); state.current = Object.keys(state.cases)[0] || null; changed(null); }
+  function renameCase(from, to) {
+    var c = state.cases[from]; if (!c || !ID_RE.test(to) || state.cases[to]) return false;
+    delete state.cases[from]; delete meta().dirty[from]; c.id = to; c.idts = Date.now(); state.cases[to] = c; if (state.current === from) state.current = to;
+    moves.forEach(function (f) { f(from, to); }); changed(to); return true;
+  }
   function setCurrent(id) { if (state.cases[id]) { state.current = id; save(); } }
 
   /* Convalida una misura: restituisce {ok, err, v} con i valori numerici puliti. */
@@ -142,8 +182,9 @@
          così i dati di più dispositivi si possono unire senza duplicati e senza far riapparire misure eliminate ---- */
   var listeners = [];
   function onChange(fn) { listeners.push(fn); }
-  function meta() { if (!state.meta) state.meta = { lastExport: null, changes: 0, dirty: {} }; if (!state.meta.dirty) state.meta.dirty = {}; return state.meta; }
-  function changed(id) {
+  function meta() { if (!state.meta) state.meta = { lastExport: null, changes: 0, dirty: {} }; if (!state.meta.dirty) state.meta.dirty = {}; if (!state.meta.gone) state.meta.gone = []; if (!state.meta.conflicts) state.meta.conflicts = {}; return state.meta; }
+  function changed(id, quiet) {
+    if (quiet) return save();
     var m = meta(); m.changes++; if (id) m.dirty[id] = true;
     var ok = save(); listeners.forEach(function (f) { try { f(id); } catch (e) { /* un ascoltatore non deve bloccare il salvataggio */ } });
     return ok;
@@ -199,6 +240,8 @@
     var entries = Object.keys(ents).map(function (k) { return ents[k]; }).filter(function (e) { return !(del[e.id] && del[e.id] >= (e.m || 0)); });
     var newer = ((a.adm && a.adm.ts) || 0) >= ((b.adm && b.adm.ts) || 0) ? a : b;
     var o = { id: a.id, pathology: newer.pathology || a.pathology || b.pathology, created: '', entries: entries, del: del, sample: !!(a.sample && b.sample) };
+    var uid = a.uid && b.uid ? (a.uid < b.uid ? a.uid : b.uid) : a.uid || b.uid; if (uid) o.uid = uid;
+    var idts = Math.max(a.idts || 0, b.idts || 0); if (idts) o.idts = idts;
     if (newer.adm) o.adm = newer.adm;
     var stay = ((a.stay && a.stay.ts) || 0) >= ((b.stay && b.stay.ts) || 0) ? (a.stay || b.stay) : b.stay;
     if (stay) o.stay = stay;
@@ -239,10 +282,13 @@
     var o = { id: c.id, pathology: /^(TBI|SAH|ICH|ISC|ALT)$/.test(c.pathology) ? c.pathology : 'ALT', created: '', entries: clean, del: del, sample: !!c.sample };
     var adm = cleanAdm(c.adm); if (adm) o.adm = adm;
     var stay = cleanStay(c.stay); if (stay) o.stay = stay;
+    if (UID_RE.test(String(c.uid || ''))) o.uid = c.uid;
+    if (typeof c.idts === 'number' && isFinite(c.idts)) o.idts = c.idts;
     sortE(o); return o;
   }
   /* mette un caso nell'archivio locale (usato dall'unione e dalla sincronizzazione) */
   function putCase(c, dirty) {
+    if (!c.uid) c.uid = legacyUid(c);
     state.cases[c.id] = c; if (!state.current) state.current = c.id;
     if (dirty) meta().dirty[c.id] = true; return save();
   }
@@ -255,7 +301,7 @@
   function exportAll() {
     return JSON.stringify({ braintrack: 1, cases: list().map(function (k) { return state.cases[k]; }) }, null, 1);
   }
-  function undoImport() { var m = meta(); if (!m.undo) return false; var u = JSON.parse(m.undo); state.cases = u.cases; state.current = u.current; m.undo = null; m.dirty = {}; Object.keys(state.cases).forEach(function (k) { m.dirty[k] = true; }); return save(); }
+  function undoImport() { var m = meta(); if (!m.undo) return false; var u = JSON.parse(m.undo); state.cases = u.cases; state.current = u.current; m.gone = u.gone || []; m.undo = null; m.dirty = {}; Object.keys(state.cases).forEach(function (k) { m.dirty[k] = true; }); return save(); }
   function setOperator(o) { meta().operator = /^[A-Za-z0-9]{1,4}$/.test(o || '') ? o.toUpperCase() : ''; save(); }
   function markExported() { var m = meta(); m.lastExport = new Date().toISOString(); m.changes = 0; save(); }
   function exportCSV(id) {
@@ -276,17 +322,24 @@
     try { d = JSON.parse(text); } catch (e) { return { ok: false, err: 'File non valido (JSON non leggibile).' }; }
     var raw = d && d.braintrack === 1 ? (d.cases || (d.case ? [d.case] : null)) : null;
     if (!raw) return { ok: false, err: 'Il file non sembra un caso BrainTrack.' };
-    var ids = [], n = 0;
-    meta().undo = JSON.stringify({ cases: state.cases, current: state.current });   // per «Annulla ultimo import»
+    var ids = [], n = 0, renamed = [];
+    meta().undo = JSON.stringify({ cases: state.cases, current: state.current, gone: meta().gone });   // per «Annulla ultimo import»
     raw.forEach(function (rc) {
       var c = cleanCase(rc); if (!c) return;
+      var known = findUid(c.uid); if (known) c.id = known;                 // stessa scheda, nel frattempo rinominata
       var old = state.cases[c.id];
+      if (old && !sameRecord(old, c)) {                                     // stesso codice, scheda diversa: non si fondono mai
+        if (mode === 'replace') { if (!old.sample) markGone(old.uid, c.id); removeLocal(c.id); }
+        else { var nid = freeCode(c.id); renamed.push(c.id + ' → ' + nid); c.id = nid; c.idts = Date.now(); }
+        old = null;
+      }
       var out = (old && mode !== 'replace') ? mergeCase(old, c) : c;
-      putCase(out, true); ids.push(c.id); n += out.entries.length;
+      if (old) out.uid = old.uid;
+      putCase(out, true); ids.push(out.id); n += out.entries.length;
     });
     if (!ids.length) return { ok: false, err: 'Nel file non ci sono casi validi.' };
     state.current = ids[0]; changed(ids[0]);
-    return { ok: true, id: ids[0], ids: ids, n: n };
+    return { ok: true, id: ids[0], ids: ids, n: n, renamed: renamed };
   }
 
   /* ---- caso di esempio (simulato, dichiarato come tale) ---- */
@@ -327,7 +380,7 @@
       add('tcd', ht + 0.4, { side: 'dx', vessel: 'BA', vs: rd(60 + d * 4 + r() * 6), vd: rd(32 + d * 2 + r() * 4), vm: rd(44 + d * 3 + r() * 5) });
     }
     es.sort(function (a, b) { return parseT(a.t) - parseT(b.t); });
-    state.cases[id] = { id: id, pathology: 'SAH', created: '', entries: es, del: {}, sample: true };
+    state.cases[id] = { id: id, uid: newUid(), pathology: 'SAH', created: '', entries: es, del: {}, sample: true };
     state.current = id; changed(id);
     return id;
   }
@@ -337,6 +390,7 @@
     createCase: createCase, deleteCase: deleteCase, setCurrent: setCurrent, validate: validate, addEntry: addEntry, updateEntry: updateEntry,
     deleteEntry: deleteEntry, replaceEntries: replaceEntries, exportJSON: exportJSON, exportAll: exportAll, exportCSV: exportCSV, importJSON: importJSON, markExported: markExported,
     setAdm: setAdm, undoImport: undoImport, setOperator: setOperator, mk: mk, dayOf: dayOf, hmOf: hmOf, BASE: BASE, mergeCase: mergeCase, cleanCase: cleanCase, putCase: putCase, sig: sig, onChange: onChange, makeSample: makeSample,
+    sameRecord: sameRecord, findUid: findUid, freeCode: freeCode, lastMod: lastMod, removeLocal: removeLocal, markGone: markGone, renameCase: renameCase, legacyUid: legacyUid, touch: changed,
     BEDS: BEDS, occupant: occupant, setBed: setBed, discharge: discharge, perCase: perCase,
     reset: function () { state = { version: 1, current: null, cases: {} }; drops.forEach(function (f) { f(null); }); save(); } };
 })();

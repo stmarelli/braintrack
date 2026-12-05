@@ -1,4 +1,4 @@
-/* BrainTrack: reparto. Otto posti letto disegnati: ogni letto occupato è un caso anonimo.
+/* BrainTrack: reparto. Sei posti letto disegnati (numeri 4–9): ogni letto occupato è un caso anonimo.
    A monitoraggio finito il caso si toglie dal letto e passa tra i pazienti archiviati, con tutti i suoi dati. */
 (function () {
   var BT = window.BT, S = BT.store;
@@ -12,7 +12,7 @@
   /* letto del caso (0 se non ne ha uno): se due casi risultano nello stesso letto vale l'assegnazione più recente */
   function bedOf(id) { var c = S.state().cases[id], s = c && c.stay; return s && !s.out && s.bed && S.occupant(s.bed) === id ? s.bed : 0; }
   function where(id) { var c = S.state().cases[id]; if (!c) return ''; var b = bedOf(id); return b ? 'Letto ' + b : isOut(c) ? 'Archiviato' : ''; }
-  function freeBeds() { var o = []; for (var b = 1; b <= S.BEDS; b++) if (!S.occupant(b)) o.push(b); return o; }
+  function freeBeds() { return S.BEDS.filter(function (b) { return !S.occupant(b); }); }
   function pname(p) { return (BT.flow.PATHS.filter(function (x) { return x[0] === p; })[0] || [0, 'Altro'])[1]; }
   function lastT(c) { return c.entries.length ? c.entries[c.entries.length - 1].t : null; }
   function when(t) { return 'G' + S.dayOf(t) + ' ' + S.hmOf(t); }
@@ -92,12 +92,12 @@
   function render() {
     var host = $('#ward-root'); if (!host) return;
     var cs = all(), arch = cs.filter(isOut).sort(function (a, b) { return b.stay.ts - a.stay.ts; });
-    var loose = cs.filter(function (c) { return !isOut(c) && !bedOf(c.id); }), occ = S.BEDS - freeBeds().length;
+    var loose = cs.filter(function (c) { return !isOut(c) && !bedOf(c.id); }), occ = S.BEDS.length - freeBeds().length;
     function sw(v, t) { return '<button type="button" class="tg" data-w="view" data-v="' + v + '" aria-pressed="' + (view === v) + '">' + t + '</button>'; }
-    var h = '<div class="wd-top"><div class="toggles">' + sw('beds', 'Letti · ' + occ + ' su ' + S.BEDS + ' occupati') + sw('arch', 'Pazienti archiviati · ' + arch.length) + '</div>' +
+    var h = '<div class="wd-sync" id="wd-sync">' + BT.sync.badge() + '</div>' + BT.sync.conflictsHtml() + '<div class="wd-top"><div class="toggles">' + sw('beds', 'Letti · ' + occ + ' su ' + S.BEDS.length + ' occupati') + sw('arch', 'Pazienti archiviati · ' + arch.length) + '</div>' +
       (cs.length ? '' : '<button type="button" class="btn" data-w="sample">Prova con un paziente simulato</button>') + '</div>' + (note ? '<p class="f-msg wd-note" role="status">' + note + '</p>' : '');
     if (view === 'beds') {
-      h += '<div class="wd-room"><div class="wd-row">' + [1, 2, 3, 4].map(bedHtml).join('') + '</div><div class="wd-station">' + station() + '<span class="eyebrow">Postazione di monitoraggio</span></div><div class="wd-row">' + [5, 6, 7, 8].map(bedHtml).join('') + '</div></div>' +
+      h += '<div class="wd-room"><div class="wd-row">' + S.BEDS.slice(0, 3).map(bedHtml).join('') + '</div><div class="wd-station">' + station() + '<span class="eyebrow">Postazione di monitoraggio</span></div><div class="wd-row">' + S.BEDS.slice(3).map(bedHtml).join('') + '</div></div>' +
         '<p class="small" style="margin-top:8px">I valori sono gli ultimi inseriti o salvati in ogni caso, non un collegamento in tempo reale ai monitor.</p>';
       if (loose.length) h += '<div class="card" id="wd-loose" style="margin-top:16px"><h3>Casi senza letto (' + loose.length + ')</h3>' + table(loose, false) + '</div>';
     } else {
@@ -117,11 +117,19 @@
     function group(label, list) { return list.length ? '<optgroup label="' + label + '">' + list.map(function (c) { return '<option value="' + c.id + '">' + c.id + ' · ' + pname(c.pathology) + '</option>'; }).join('') + '</optgroup>' : ''; }
     dlg('<p class="eyebrow">Letto ' + bed + '</p><h3>Inserisci un paziente</h3>' +
       '<label class="f-lab"><span class="f-name">Codice anonimo del caso</span><input type="text" id="wd-id" value="' + BT.flow.nextId() + '" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>' +
-      '<p class="small">Fittizio: niente nomi, iniziali, date o numeri di cartella. Puoi tenere quello proposto.</p>' +
+      '<p class="small">Fittizio: niente nomi, iniziali, date, SDO o numeri di cartella, perché identificano il paziente. Puoi tenere quello proposto; la corrispondenza codice–paziente resta nei registri del reparto, fuori dall\'app.</p>' +
       '<div class="path-pick" id="wd-path" role="group" aria-label="Patologia">' + BT.flow.PATHS.map(function (p) { return '<button type="button" data-w="path" data-p="' + p[0] + '" aria-pressed="' + (pick === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
       '<div class="f-act"><button type="button" class="btn primary" data-w="create" data-bed="' + bed + '">Crea il caso nel letto ' + bed + ' →</button>' + cancel + '</div><p class="f-msg bad" id="wd-msg" role="status"></p>' +
       (others.length ? '<div class="wd-or"><label class="f-lab"><span class="f-name">Oppure un caso già presente</span><select id="wd-ex">' +
         group('Senza letto', others.filter(function (c) { return !isOut(c); })) + group('Archiviati', others.filter(isOut)) + '</select></label><button type="button" class="btn" data-w="assign" data-bed="' + bed + '">Metti nel letto ' + bed + '</button></div>' : ''));
+  }
+  /* il codice scelto c'è già: si usa la scheda esistente, la si sovrascrive (con conferma) o si cambia codice */
+  function askExisting(id, bed) {
+    var c = S.state().cases[id], w = where(id);
+    dlg('<p class="eyebrow">Letto ' + bed + '</p><h3>Il codice ' + id + ' esiste già</h3><p class="small">' + pname(c.pathology) + ' · ' + c.entries.length + (c.entries.length === 1 ? ' misura' : ' misure') + (w ? ' · ' + w.toLowerCase() : '') + '. Vuoi sovrascriverlo?</p>' +
+      '<div class="f-act wd-ex-act"><button type="button" class="btn primary" data-w="assign-id" data-id="' + id + '" data-bed="' + bed + '">No: metti quello esistente nel letto ' + bed + '</button>' +
+      '<button type="button" class="btn" data-w="add" data-bed="' + bed + '">No: scelgo un altro codice</button>' +
+      '<button type="button" class="btn" data-w="over" data-id="' + id + '" data-bed="' + bed + '">Sì, sovrascrivi con un paziente nuovo</button>' + cancel + '</div>');
   }
   function askOut(id) {
     var b = bedOf(id);
@@ -132,7 +140,7 @@
   }
   function askPlace(id) {
     var free = freeBeds(), h = '';
-    for (var b = 1; b <= S.BEDS; b++) h += '<button type="button" class="btn" data-w="setbed" data-id="' + id + '" data-bed="' + b + '"' + (free.indexOf(b) < 0 ? ' disabled' : '') + '>Letto ' + b + (free.indexOf(b) < 0 ? ' · ' + S.occupant(b) : '') + '</button>';
+    S.BEDS.forEach(function (b) { h += '<button type="button" class="btn" data-w="setbed" data-id="' + id + '" data-bed="' + b + '"' + (free.indexOf(b) < 0 ? ' disabled' : '') + '>Letto ' + b + (free.indexOf(b) < 0 ? ' · ' + S.occupant(b) : '') + '</button>'; });
     dlg('<p class="eyebrow">' + id + '</p><h3>In quale letto?</h3>' + (free.length ? '' : '<p class="small">Tutti i letti sono occupati: togli prima un paziente.</p>') + '<div class="wd-beds">' + h + '</div><div class="f-act">' + cancel + '</div>');
   }
 
@@ -152,17 +160,25 @@
     close: close,
     path: function (b) { pick = b.dataset.p; Array.prototype.forEach.call(document.querySelectorAll('#wd-path [data-p]'), function (x) { x.setAttribute('aria-pressed', x.dataset.p === pick); }); },
     create: function (b) {
-      var id = $('#wd-id').value.trim(), r = S.createCase(id, pick);
+      var id = $('#wd-id').value.trim();
+      if (S.state().cases[id]) { askExisting(id, +b.dataset.bed); return; }
+      var r = S.createCase(id, pick);
       if (!r.ok) { $('#wd-msg').textContent = r.err; return; }
       put(id, +b.dataset.bed); BT.showTab('ammissione');
     },
+    over: function (b) {
+      var id = b.dataset.id;
+      if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Conferma: cancella tutti i dati di ' + id; b.classList.add('danger'); return; }
+      S.deleteCase(id); S.createCase(id, pick); put(id, +b.dataset.bed); BT.showTab('ammissione');
+    },
     assign: function (b) { put($('#wd-ex').value, +b.dataset.bed); },
+    'assign-id': function (b) { put(b.dataset.id, +b.dataset.bed); },
     setbed: function (b) { put(b.dataset.id, +b.dataset.bed); },
     doout: function (b) {
       var id = b.dataset.id, bed = bedOf(id);
       S.discharge(id, $('#wd-why').value); close(); note = id + (bed ? ' tolto dal letto ' + bed : '') + ': ora è tra i pazienti archiviati.'; refresh();
     },
-    sample: function () { put(S.makeSample(), 1); }
+    sample: function () { put(S.makeSample(), S.BEDS[0]); }
   };
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-w]'); if (b && ACT[b.dataset.w] && !b.disabled) ACT[b.dataset.w](b); });
 
@@ -174,5 +190,5 @@
   }
   S.onChange(render);
   BT.ward = { render: render, where: where, bedOf: bedOf, freeBeds: freeBeds, openNew: openNew, WHY: WHY };
-  BT.hooks = BT.hooks || {}; BT.hooks.reparto = render;
+  BT.hooks = BT.hooks || {}; BT.hooks.reparto = function () { render(); BT.sync.soft(); };
 })();

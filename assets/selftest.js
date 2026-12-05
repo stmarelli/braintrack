@@ -101,27 +101,27 @@
     S.addEntry('ghost', S.mk(1, '08:00'), { glu: 120, map: 85, icp: 12 });
     ok(BT.flow.status().n === 1 && document.querySelectorAll('#tab-trend .stepper li.done').length >= 2, 'dopo una misura il percorso segna i passi completati');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
-    // 4c-bis. reparto: 8 letti, inserimento, togli dal letto, archivio
+    // 4c-bis. reparto: 6 letti (4–9), inserimento, togli dal letto, archivio
     S.reset(); BT.flow.refresh(); BT.showTab('reparto', true);
     var Q = function (s) { return document.querySelector(s); }, QA = function (s) { return document.querySelectorAll(s); }, dlg = Q('#wd-dlg');
-    ok(!Q('#tab-reparto').hidden && QA('#ward-root .bed').length === 8 && QA('#ward-root .bed.free').length === 8 && !!Q('#ward-root [data-w="sample"]') && !!Q('#tab-reparto #import-guide'), 'reparto: 8 letti liberi, proposta del paziente simulato e istruzioni di importazione');
-    Q('#ward-root .bed[data-bed="3"] [data-w="add"]').click();
+    ok(!Q('#tab-reparto').hidden && QA('#ward-root .bed').length === 6 && QA('#ward-root .bed.free').length === 6 && Array.prototype.map.call(QA('#ward-root .bed'), function (x) { return x.dataset.bed; }).join() === '4,5,6,7,8,9' && !!Q('#ward-root [data-w="sample"]') && !!Q('#tab-reparto #import-guide'), 'reparto: 6 letti liberi numerati da 4 a 9, proposta del paziente simulato e istruzioni di importazione');
+    Q('#ward-root .bed[data-bed="6"] [data-w="add"]').click();
     ok(dlg.open && Q('#wd-id').value === 'BT-001' && QA('#wd-path [data-p]').length === 5, 'letto libero: finestra di inserimento con codice proposto e patologie');
     Q('#wd-id').value = 'Mario Rossi'; dlg.querySelector('[data-w="create"]').click();
     ok(dlg.open && !S.list().length && /2–24 caratteri/.test(Q('#wd-msg').textContent), 'codice con nome: rifiutato anche dal letto');
     Q('#wd-id').value = 'BT-001'; Q('#wd-path [data-p="SAH"]').click(); dlg.querySelector('[data-w="create"]').click();
-    ok(!dlg.open && S.occupant(3) === 'BT-001' && S.cur().pathology === 'SAH' && !Q('#tab-ammissione').hidden && /Letto 3/.test(Q('#case-chip').textContent), 'paziente inserito nel letto 3: si apre l\'ammissione e l\'intestazione dice il letto');
-    ok(!S.setBed('BT-001', 9) && !S.setBed('BT-001', 0) && S.createCase('BT-002', 'TBI').ok && !S.setBed('BT-002', 3), 'letti solo da 1 a 8 e mai due pazienti nello stesso letto');
+    ok(!dlg.open && S.occupant(6) === 'BT-001' && S.cur().pathology === 'SAH' && !Q('#tab-ammissione').hidden && /Letto 6/.test(Q('#case-chip').textContent), 'paziente inserito nel letto 6: si apre l\'ammissione e l\'intestazione dice il letto');
+    ok(!S.setBed('BT-001', 3) && !S.setBed('BT-001', 10) && S.createCase('BT-002', 'TBI').ok && !S.setBed('BT-002', 6), 'letti solo da 4 a 9 e mai due pazienti nello stesso letto');
     S.setCurrent('BT-001'); S.addEntry('ghost', S.mk(2, '08:00'), { map: 70, icp: 18 }); S.addEntry('hd', S.mk(2, '09:00'), { prx: 0.31, cpp: 55, icp: 22 });
     BT.showTab('reparto', true);
-    var b3 = Q('#ward-root .bed[data-bed="3"]');
+    var b3 = Q('#ward-root .bed[data-bed="6"]');
     ok(b3.classList.contains('occ') && /BT-001/.test(b3.textContent) && /PRx0,31/.test(b3.textContent) && /CPP55/.test(b3.textContent) && /ICP22/.test(b3.textContent) && b3.classList.contains('sev-crit') && /attenzione/.test(b3.textContent), 'letto occupato: codice, ultimi ICP, CPP e PRx e avviso (' + b3.textContent.slice(0, 90) + ')');
     S.setCurrent('BT-002'); var sevAltro = BT.trend.alerts(S.state().cases['BT-001']).length;
     ok(sevAltro > 0 && BT.trend.alerts().length === 0 && S.cur().id === 'BT-002', 'gli avvisi di un letto si calcolano senza cambiare il paziente selezionato');
     ok(!!Q('#wd-loose [data-case="BT-002"]'), 'un caso senza letto compare nell\'elenco sotto il reparto');
-    Q('#ward-root .bed[data-bed="3"] .f-act [data-w="out"]').click(); Q('#wd-why').value = 'trasf'; dlg.querySelector('[data-w="doout"]').click();
+    Q('#ward-root .bed[data-bed="6"] .f-act [data-w="out"]').click(); Q('#wd-why').value = 'trasf'; dlg.querySelector('[data-w="doout"]').click();
     var st1 = S.state().cases['BT-001'].stay;
-    ok(!dlg.open && !S.occupant(3) && st1.out && st1.why === 'trasf' && st1.bed === 0 && S.state().cases['BT-001'].entries.length === 2, 'togli dal letto: letto libero, caso archiviato con motivo e dati intatti, numero di letto cancellato');
+    ok(!dlg.open && !S.occupant(6) && st1.out && st1.why === 'trasf' && st1.bed === 0 && S.state().cases['BT-001'].entries.length === 2, 'togli dal letto: letto libero, caso archiviato con motivo e dati intatti, numero di letto cancellato');
     Q('#ward-root [data-w="view"][data-v="arch"]').click();
     var row = Q('#wd-arch [data-case="BT-001"]');
     ok(!!row && /Trasferimento/.test(row.textContent) && /Emorragia subaracnoidea/.test(row.textContent), 'elenco dei pazienti archiviati con patologia e motivo');
@@ -133,14 +133,14 @@
     ok(!S.occupant(5) && /Archiviato/.test(Q('#ov-head').textContent), 'si può togliere dal letto anche dal Cruscotto');
     // salvataggio, unione tra dispositivi, pulizia dei valori
     var Wa = S.cleanCase(JSON.parse(S.exportJSON('BT-001')).case), Wb = JSON.parse(JSON.stringify(Wa));
-    Wb.stay = { bed: 2, out: false, ts: Wa.stay.ts + 10 };
-    ok(Wa.stay.out && S.mergeCase(Wa, S.cleanCase(Wb)).stay.bed === 2 && S.mergeCase(S.cleanCase(Wb), Wa).stay.bed === 2 && S.sig(Wa) !== S.sig(S.cleanCase(Wb)), 'letto e archivio viaggiano nei file e nell\'unione: vale la modifica più recente');
+    Wb.stay = { bed: 7, out: false, ts: Wa.stay.ts + 10 };
+    ok(Wa.stay.out && S.mergeCase(Wa, S.cleanCase(Wb)).stay.bed === 7 && S.mergeCase(S.cleanCase(Wb), Wa).stay.bed === 7 && S.sig(Wa) !== S.sig(S.cleanCase(Wb)), 'letto e archivio viaggiano nei file e nell\'unione: vale la modifica più recente');
     var Wx = S.cleanCase({ id: 'BT-X', entries: [], stay: { bed: 12, out: false, why: 'Mario Rossi', ts: 'x', nome: 'Rossi' } });
     ok(Wx.stay.bed === 0 && Wx.stay.ts === 0 && !/Rossi/.test(JSON.stringify(Wx)), 'valori di letto non ammessi scartati, nessun testo libero');
-    S.state().cases['BT-001'].stay = { bed: 1, out: false, ts: 5 }; S.state().cases['BT-002'].stay = { bed: 1, out: false, ts: 9 }; BT.ward.render();
-    ok(S.occupant(1) === 'BT-002' && BT.ward.bedOf('BT-001') === 0 && !!Q('#wd-loose [data-case="BT-001"]'), 'stesso letto da due dispositivi: vince il più recente, l\'altro resta visibile senza letto');
+    S.state().cases['BT-001'].stay = { bed: 4, out: false, ts: 5 }; S.state().cases['BT-002'].stay = { bed: 4, out: false, ts: 9 }; BT.ward.render();
+    ok(S.occupant(4) === 'BT-002' && BT.ward.bedOf('BT-001') === 0 && !!Q('#wd-loose [data-case="BT-001"]'), 'stesso letto da due dispositivi: vince il più recente, l\'altro resta visibile senza letto');
     BT.trend.render(); document.getElementById('case-new').click();
-    ok(dlg.open && !Q('#tab-reparto').hidden && /Letto 2/.test(dlg.textContent), '«Nuovo caso» dal Trend apre l\'inserimento sul primo letto libero');
+    ok(dlg.open && !Q('#tab-reparto').hidden && /Letto 5/.test(dlg.textContent), '«Nuovo caso» dal Trend apre l\'inserimento sul primo letto libero');
     dlg.querySelector('[data-w="close"]').click();
     // i file caricati restano al paziente con cui sono stati caricati
     S.setCurrent('BT-001'); BT.showTab('cruscotto', true); document.getElementById('hd-demo').click();
@@ -156,8 +156,34 @@
     ok(wA && wB, 'onda ICP: anche la forma d\'onda caricata resta al suo paziente');
     S.deleteCase('BT-001'); S.createCase('BT-001', 'TBI'); BT.wave.render(); BT.hd.render();
     ok(!BT.wave.state.res && !BT.hd.state.res, 'caso eliminato e ricreato con lo stesso codice: non eredita nulla');
+    S.reset(); S.createCase('BT-OLD', 'TBI'); S.addEntry('ghost', S.mk(1, '08:00'), { icp: 12 }); S.state().cases['BT-OLD'].stay = { bed: 2, out: false, ts: 3 }; BT.ward.render(); Q('#ward-root [data-w="view"][data-v="beds"]').click();
+    ok(BT.ward.bedOf('BT-OLD') === 0 && !!Q('#wd-loose [data-case="BT-OLD"]') && S.state().cases['BT-OLD'].entries.length === 1 && S.cleanCase(S.state().cases['BT-OLD']).stay.bed === 0, 'paziente rimasto su un letto che non c\'è più (1–3): resta, con i dati, tra i casi senza letto');
     S.reset(); BT.ward.render(); Q('#ward-root [data-w="view"][data-v="beds"]').click(); Q('#ward-root [data-w="sample"]').click();
-    ok(S.occupant(1) === 'ESEMPIO-SAH' && !!Q('#ward-root .bed[data-bed="1"].occ'), 'paziente simulato nel letto 1');
+    ok(S.occupant(4) === 'ESEMPIO-SAH' && !!Q('#ward-root .bed[data-bed="4"].occ'), 'paziente simulato nel primo letto, il 4');
+    S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
+    // stesso codice, scheda diversa: nei file e al letto non si fonde mai senza chiedere
+    S.reset(); S.createCase('BT-001', 'TBI'); S.addEntry('ghost', S.mk(1, '08:00'), { glu: 120 }); var altro = S.exportJSON('BT-001');
+    S.reset(); S.createCase('BT-001', 'SAH'); S.addEntry('ghost', S.mk(2, '09:00'), { glu: 190 }); var mio = S.exportJSON('BT-001');
+    var imp = S.importJSON(altro);
+    ok(imp.ok && S.list().join() === 'BT-001,BT-001-2' && S.state().cases['BT-001'].entries.length === 1 && S.state().cases['BT-001-2'].pathology === 'TBI' && imp.renamed.length === 1, 'importando un altro paziente con lo stesso codice si tengono entrambi (' + imp.renamed.join() + ')');
+    var again = S.importJSON(altro);
+    ok(again.ok && S.list().length === 2 && !again.renamed.length && S.state().cases['BT-001-2'].entries.length === 1, 'reimportando lo stesso file non si creano doppioni');
+    S.importJSON(altro.replace('"BT-001-2"', '"BT-001"'), 'replace'); S.reset(); S.createCase('BT-001', 'SAH'); S.addEntry('ghost', S.mk(2, '09:00'), { glu: 190 }); S.importJSON(altro, 'replace');
+    ok(S.list().join() === 'BT-001' && S.state().cases['BT-001'].pathology === 'TBI' && S.meta().gone.length === 1, 'con «sostituisci» il paziente del file prende il posto di quello presente');
+    ok(S.undoImport() && S.state().cases['BT-001'].pathology === 'SAH' && !S.meta().gone.length, 'e «annulla ultimo import» ripristina anche questo');
+    var l1 = { id: 'X', pathology: 'TBI', entries: [{ id: 'eaaa1', t: '2000-01-01T08:00', k: 'bis', v: { bis: 1 }, m: 1 }], del: {} }, l2 = JSON.parse(JSON.stringify(l1)); l2.entries.push({ id: 'ezzz9', t: '2000-01-02T08:00', k: 'bis', v: { bis: 2 }, m: 2 });
+    ok(S.legacyUid(l1) === S.legacyUid(l2) && /^[a-f0-9]{16}$/.test(S.legacyUid(l1)) && S.sameRecord(l1, l2) && !S.sameRecord(l1, { id: 'X', entries: [{ id: 'eqqq3' }], del: {} }), 'schede nate prima di questa versione: copie della stessa si riconoscono, schede diverse no');
+    S.reset(); S.createCase('BT-001', 'TBI'); S.addEntry('ghost', S.mk(1, '08:00'), { glu: 120 }); S.setBed('BT-001', 5); BT.showTab('reparto', true); BT.ward.render();
+    var QW = function (x) { return document.querySelector(x); }; QW('#ward-root .bed[data-bed="7"] [data-w="add"]').click(); QW('#wd-id').value = 'BT-001'; QW('#wd-dlg [data-w="create"]').click();
+    ok(QW('#wd-dlg').open && /Il codice BT-001 esiste già/.test(QW('#wd-dlg').textContent) && /Sì, sovrascrivi/.test(QW('#wd-dlg').textContent) && S.state().cases['BT-001'].entries.length === 1, 'codice già usato al letto: l\'app chiede se sovrascrivere, senza toccare nulla');
+    QW('#wd-dlg [data-w="over"]').click(); var armed = S.state().cases['BT-001'].entries.length === 1 && /Conferma: cancella/.test(QW('#wd-dlg').textContent); QW('#wd-dlg [data-w="over"]').click();
+    ok(armed && S.list().join() === 'BT-001' && S.state().cases['BT-001'].entries.length === 0 && S.occupant(7) === 'BT-001' && !S.occupant(5), 'sovrascrivi, con conferma: paziente nuovo nel letto scelto');
+    S.addEntry('ghost', S.mk(1, '09:00'), { glu: 100 }); BT.ward.render(); QW('#ward-root .bed[data-bed="4"] [data-w="add"]').click(); QW('#wd-id').value = 'BT-001'; QW('#wd-dlg [data-w="create"]').click(); QW('#wd-dlg [data-w="assign-id"]').click();
+    ok(S.occupant(4) === 'BT-001' && S.state().cases['BT-001'].entries.length === 1, 'oppure si mette a letto la scheda esistente, intatta');
+    // i file caricati seguono la scheda quando cambia codice
+    S.setCurrent('BT-001'); BT.showTab('cruscotto', true); BT.hd.render(); document.getElementById('hd-demo').click(); S.renameCase('BT-001', 'BT-001-2'); BT.hd.render();
+    ok(!!BT.hd.state.res && S.cur().id === 'BT-001-2', 'cambiando codice i file caricati restano alla loro scheda');
+    S.createCase('BT-001', 'SAH'); BT.hd.render(); ok(!BT.hd.state.res, 'e il nuovo paziente con il codice liberato non li eredita');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 4d. Alta densità: PRx, CPPopt, dose di ICP, CO2Rx (calcolo, lettura dei file, schermata)
     var X = BT.hd;
@@ -606,37 +632,89 @@
   function syncTests() {
     var cf = BT.sync.cfg, api = decodeURIComponent(mock);
     function dump() { return fetch(api + '/_dump').then(function (r) { return r.json(); }); }
+    var copy = function (x) { return JSON.parse(JSON.stringify(x)); };
+    /* più dispositivi nello stesso browser: ognuno con il proprio archivio locale e il proprio stato di sincronizzazione */
+    var dev = {};
+    function leave(n) { var st = S.state(); dev[n] = { cases: copy(st.cases), current: st.current, meta: copy(S.meta()), sha: copy(cf.sha), path: copy(cf.path) }; }
+    function enter(n) { S.reset(); var d = dev[n] || { cases: {}, current: null, meta: null, sha: {}, path: {} }, st = S.state(); st.cases = copy(d.cases); st.current = d.current; if (d.meta) st.meta = copy(d.meta); cf.sha = copy(d.sha); cf.path = copy(d.path); }
+    var ids = function () { return S.list().join(); };
     S.reset(); localStorage.removeItem('braintrack.sync.v1');
-    cf.owner = 'medico'; cf.repo = 'braintrack-dati'; cf.token = 'test-token'; cf.passphrase = 'una passphrase molto lunga'; cf.sha = {}; cf.enabled = false;
-    S.createCase('SYN-1', 'TBI'); S.addEntry('ghost', '2000-01-01T08:00', { glu: 140, na: 141 }); S.addEntry('bis', '2000-01-01T10:00', { bis: 50 }); S.setBed('SYN-1', 4);
+    cf.owner = 'medico'; cf.repo = 'braintrack-dati'; cf.token = 'test-token'; cf.passphrase = 'una passphrase molto lunga'; cf.sha = {}; cf.path = {}; cf.of = null; cf.enabled = false;
+    S.createCase('SYN-1', 'TBI'); S.addEntry('ghost', '2000-01-01T08:00', { glu: 140, na: 141 }); S.addEntry('bis', '2000-01-01T10:00', { bis: 50 }); S.setBed('SYN-1', 4); S.makeSample(); S.setCurrent('SYN-1');
+    var uidA = S.state().cases['SYN-1'].uid;
     return BT.sync.connect().then(function () {
       ok(BT.sync.status().s === 'ok', 'sincronizzazione: collegamento riuscito (' + BT.sync.status().t + ')');
       return dump();
     }).then(function (d) {
       var keys = Object.keys(d), all = keys.map(function (k) { return d[k]; }).join(' ');
-      ok(keys.indexOf('braintrack.json') >= 0 && keys.indexOf('cases/SYN-1.json') >= 0, 'archivio online: creati braintrack.json e cases/SYN-1.json');
-      ok(all.indexOf('"glu"') < 0 && all.indexOf('"bis"') < 0 && all.indexOf('"na"') < 0, 'archivio online: i valori clinici non compaiono in chiaro');
-      // secondo dispositivo: archivio locale vuoto, stesse credenziali
-      var snapshotSha = cf.sha['SYN-1']; S.reset(); cf.sha = {};
-      return BT.sync.syncAll().then(function () { return snapshotSha; });
-    }).then(function (oldSha) {
-      var c = S.state().cases['SYN-1'];
-      ok(c && c.entries.length === 2 && c.entries[0].v.glu === 140, 'secondo dispositivo: il caso arriva decifrato con le 2 misure');
-      ok(S.occupant(4) === 'SYN-1', 'secondo dispositivo: arriva anche il posto letto');
-      // il secondo dispositivo aggiunge una misura e la invia
-      S.setCurrent('SYN-1'); S.addEntry('tcd', '2000-01-02T11:00', { vs: 120, vd: 40, side: 'dx', vessel: 'ACM', vm: 67 });
-      return BT.sync.syncAll().then(function () { return oldSha; });
-    }).then(function (oldSha) {
-      // primo dispositivo con copia vecchia: aggiunge una misura sua e sincronizza → unione senza perdite
-      S.reset(); var old = S.createCase('SYN-1', 'TBI'); S.addEntry('ghost', '2000-01-01T08:00', { glu: 140, na: 141 });
-      cf.sha = {}; S.addEntry('gcs', '2000-01-02T07:00', { e: 3, m: 5, tube: true }); S.meta().dirty['SYN-1'] = true;
+      ok(keys.indexOf('braintrack.json') >= 0 && keys.indexOf('cases/' + uidA + '.json') >= 0 && keys.length === 2 && !/SYN-1|ESEMPIO/.test(keys.join()), 'archivio online: un file per scheda con nome casuale (il codice non compare) e il caso simulato non viene inviato');
+      ok(all.indexOf('"glu"') < 0 && all.indexOf('"bis"') < 0 && all.indexOf('"na"') < 0 && all.indexOf('SYN-1') < 0, 'archivio online: né i valori né il codice compaiono in chiaro');
+      leave('A'); enter('B');
       return BT.sync.syncAll();
     }).then(function () {
-      var c = S.state().cases['SYN-1'], ks = c.entries.map(function (e) { return e.k; }).sort().join(',');
-      ok(c.entries.some(function (e) { return e.k === 'tcd'; }) && c.entries.some(function (e) { return e.k === 'gcs'; }), 'conflitto tra dispositivi: unione con misure di entrambi (' + ks + ')');
+      var c = S.state().cases['SYN-1'];
+      ok(c && c.uid === uidA && c.entries.length === 2 && c.entries[0].v.glu === 140 && S.occupant(4) === 'SYN-1', 'secondo dispositivo: il paziente arriva con misure e posto letto');
+      S.setCurrent('SYN-1'); S.addEntry('tcd', '2000-01-02T11:00', { vs: 120, vd: 40, side: 'dx', vessel: 'ACM', vm: 67 });
+      return BT.sync.syncAll();
+    }).then(function () {
+      leave('B'); enter('A'); S.addEntry('gcs', '2000-01-02T07:00', { e: 3, m: 5, tube: true });   // il primo, con la copia vecchia, aggiunge una misura sua
+      return BT.sync.syncAll();
+    }).then(function () {
+      var ks = S.state().cases['SYN-1'].entries.map(function (e) { return e.k; }).sort().join(',');
+      ok(ks === 'bis,gcs,ghost,tcd', 'modifiche fatte su due dispositivi: unite senza perdite (' + ks + ')');
+      leave('A'); enter('C'); S.createCase('SYN-1', 'SAH'); S.addEntry('ghost', '2000-01-05T09:00', { glu: 190 }); S.setBed('SYN-1', 6);   // un altro computer con un ALTRO paziente, stesso codice
+      return BT.sync.syncAll();
+    }).then(function () {
+      var m = S.meta(), c = S.state().cases['SYN-1'];
+      BT.showTab('reparto', true); BT.ward.render();
+      var box = document.querySelector('#ward-root .cf');
+      ok(Object.keys(m.conflicts).length === 1 && S.list().length === 1 && c.pathology === 'SAH' && c.entries.length === 1 && c.entries[0].v.glu === 190 && !!box && box.querySelectorAll('[data-cf]').length === 4 && /tranne 1 codice/.test(BT.sync.status().t), 'stesso codice per due pazienti diversi: niente viene mescolato, l\'app chiede cosa fare (' + BT.sync.status().t + ')');
+      return dump().then(function (d) { ok(Object.keys(d).length === 2, 'finché non si decide, la scheda in conflitto non viene inviata'); leave('C0'); return BT.sync.resolve(Object.keys(S.meta().conflicts)[0], 'both'); });
+    }).then(function () {
+      var a = S.state().cases['SYN-1'], b = S.state().cases['SYN-1-2'];
+      ok(a && b && a.pathology === 'TBI' && a.entries.length === 4 && b.pathology === 'SAH' && b.entries.length === 1 && !Object.keys(S.meta().conflicts).length, 'tienili entrambi: il paziente online resta SYN-1, il mio diventa SYN-1-2, ognuno con i suoi dati');
+      leave('C'); enter('A'); return BT.sync.syncAll();
+    }).then(function () {
+      ok(ids() === 'SYN-1,SYN-1-2' || ids() === 'ESEMPIO-SAH,SYN-1,SYN-1-2', 'il primo dispositivo vede entrambi i pazienti (' + ids() + ')');
+      S.deleteCase('SYN-1-2'); return BT.sync.syncAll();
+    }).then(function () {
+      leave('A'); enter('C'); return BT.sync.syncAll();
+    }).then(function () {
+      ok(!S.state().cases['SYN-1-2'] && !!S.state().cases['SYN-1'], '«Elimina caso» su un dispositivo lo toglie anche dagli altri');
       return dump();
     }).then(function (d) {
-      ok(Object.keys(d).indexOf('cases/SYN-1.json') >= 0, 'archivio online ancora presente dopo l\'unione');
+      ok(!/SYN/.test(Object.keys(d).map(function (k) { return k + d[k]; }).join()), 'la cancellazione viaggia come avviso cifrato');
+      // sovrascrivere quello online con il proprio
+      enter('D'); S.createCase('SYN-1', 'ICH'); S.addEntry('ghost', '2000-01-03T09:00', { glu: 99 }); return BT.sync.syncAll();
+    }).then(function () {
+      return BT.sync.resolve(Object.keys(S.meta().conflicts)[0], 'local');
+    }).then(function () {
+      leave('D'); enter('C'); return BT.sync.syncAll();
+    }).then(function () {
+      var c = S.state().cases['SYN-1'];
+      ok(S.list().length === 1 && c.pathology === 'ICH' && c.entries.length === 1 && c.entries[0].v.glu === 99 && !Object.keys(S.meta().conflicts).length, '«sovrascrivi quello online»: anche gli altri dispositivi passano alla nuova scheda, senza doppioni (' + ids() + ')');
+      // sovrascrivere il proprio con quello online
+      enter('E'); S.createCase('SYN-1', 'ISC'); S.addEntry('ghost', '2000-01-04T09:00', { glu: 77 }); return BT.sync.syncAll();
+    }).then(function () {
+      return BT.sync.resolve(Object.keys(S.meta().conflicts)[0], 'online');
+    }).then(function () {
+      var c = S.state().cases['SYN-1'];
+      ok(S.list().length === 1 && c.pathology === 'ICH' && c.entries[0].v.glu === 99, '«sovrascrivi questo con quello online»: resta la scheda dell\'archivio');
+      // unire: lo stesso paziente inserito a mano su due dispositivi
+      enter('F'); S.createCase('SYN-1', 'ICH'); S.addEntry('bis', '2000-01-03T12:00', { bis: 44 }); return BT.sync.syncAll();
+    }).then(function () {
+      return BT.sync.resolve(Object.keys(S.meta().conflicts)[0], 'merge');
+    }).then(function () {
+      var c = S.state().cases['SYN-1'];
+      ok(S.list().length === 1 && c.entries.length === 2, '«è lo stesso paziente»: le misure si uniscono');
+      leave('F'); enter('C'); return BT.sync.syncAll();
+    }).then(function () {
+      ok(S.list().length === 1 && S.state().cases['SYN-1'].entries.length === 2, 'e l\'unione arriva agli altri dispositivi senza doppioni (' + ids() + ')');
+      // un dispositivo mai collegato che aveva cancellato una copia (arrivata via file) non la toglie agli altri
+      var uidNow = S.state().cases['SYN-1'].uid; leave('C'); enter('G'); S.meta().gone.push({ uid: uidNow, id: 'SYN-1', ts: Date.now() + 1e6 });
+      return BT.sync.syncAll().then(function () { leave('G'); enter('C'); return BT.sync.syncAll(); });
+    }).then(function () {
+      ok(!!S.state().cases['SYN-1'] && S.state().cases['SYN-1'].entries.length === 2, 'una cancellazione fatta prima di collegare un dispositivo non tocca l\'archivio');
       // passphrase errata
       cf.enabled = false; cf.passphrase = 'passphrase sbagliata ma lunga'; return BT.sync.connect();
     }).then(function () {
@@ -647,9 +725,7 @@
       cf.repo = 'braintrack-dati'; cf.token = 'token-sbagliato'; return BT.sync.connect();
     }).then(function () {
       ok(BT.sync.status().s === 'err' && /Token/.test(BT.sync.status().t), 'token non valido segnalato');
-      cf.token = 'test-token'; return BT.sync.connect().then(function () { return BT.sync.removeRemote('SYN-1'); }).then(dump);
-    }).then(function (d) {
-      ok(Object.keys(d).indexOf('cases/SYN-1.json') < 0, 'eliminazione del caso anche dall\'archivio online');
+      cf.token = 'test-token'; return BT.sync.connect().then(function () { BT.sync.disconnect(); ok(!cf.token && /Solo su questo dispositivo/.test(BT.sync.badge()), 'scollegando, il reparto dice che i dati restano solo sul dispositivo'); });
     });
   }
 })();

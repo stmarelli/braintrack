@@ -95,8 +95,8 @@ const NODES=[
 {id:'v_ter',col:'scr',t:`Terapie`,sub:`eventi e intensità`,st:'nuovo',
  lead:`Linea del tempo delle terapie per l'ICP e punteggio TIL per giorno, affiancati a ICP e PRx.`},
 /* struttura dell'app (fuori dal grafo) */
-{id:'reparto',col:'nav',t:`Reparto`,sub:`8 posti letto e archivio`,st:'nuovo',tab:'reparto',
- lead:`Pagina di apertura: la terapia intensiva disegnata, con 8 posti letto. Ogni letto occupato mostra codice anonimo, patologia, ultimi ICP, CPP, PRx o LAx e GCS e quanti avvisi ci sono. A monitoraggio finito il paziente si toglie dal letto e passa tra gli archiviati.`,
+{id:'reparto',col:'nav',t:`Reparto`,sub:`6 posti letto e archivio`,st:'nuovo',tab:'reparto',
+ lead:`Pagina di apertura: la terapia intensiva disegnata, con 6 posti letto (numeri da 4 a 9). Ogni letto occupato mostra codice anonimo, patologia, ultimi ICP, CPP, PRx o LAx e GCS e quanti avvisi ci sono. A monitoraggio finito il paziente si toglie dal letto e passa tra gli archiviati.`,
  lt:'Cosa contiene',list:[`Un clic sul letto apre i dati del paziente`,`«Togli dal letto» con il motivo: il caso resta archiviato con tutti i dati`,`Pazienti archiviati: elenco, dati inseriti e ritorno a letto`]},
 {id:'dati',col:'nav',t:`Dati`,sub:`import e qualità`,st:'nuovo',
  lead:`Qui si caricano i file e si controlla che i dati siano affidabili prima di calcolare qualsiasi indice. Ogni sorgente ha il suo adattatore e ogni valore conserva il file da cui arriva.`,
