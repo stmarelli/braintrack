@@ -32,7 +32,7 @@ const NODES=[
 {id:'excel',col:'src',t:`Excel terapie`,sub:`estrazioni per la gestione dell'ICP`,st:'nuovo',
  lead:`Le tue estrazioni con le terapie fatte per l'ICP. Quando mi mandi un esempio mappo le colonne in un'unica tabella di eventi: tipo, farmaco o intervento, dose, inizio, fine.`},
 {id:'centraline',col:'src',t:`Centraline di reparto`,sub:`CSV al minuto (Margherita3)`,st:'nuovo',
- lead:`File CSV in UTF-16 con un valore al minuto per parametro (Timestamp, Parametro, Sottotipo, Valore). L'app importa la pressione arteriosa media invasiva, l'EtCO2 e la temperatura vescicale; l'ICP del monitor serve solo ad allineare l'orologio con il Codman.`,
+ lead:`File CSV in UTF-16 con un valore al minuto per parametro (Timestamp, Parametro, Sottotipo, Valore). L'app importa la pressione arteriosa media invasiva, l'EtCO2 e la temperatura vescicale; l'ICP del monitor allinea l'orologio con il Codman e, se il Codman non c'è, diventa l'ICP dei grafici (un valore al minuto, quindi LAx e non PRx).`,
  note:`Nel file di esempio non ci sono sodio, glicemia né terapie: i collegamenti tratteggiati con GHOST-CAP e TIL restano ipotesi.`},
 /* calcoli */
 {id:'gravita',col:'calc',t:`Gravità d'ingresso`,sub:`scale per patologia`,st:'nuovo',tab:'ammissione',

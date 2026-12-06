@@ -567,8 +567,59 @@
         BT.trend.render(); ok(!!document.querySelector('#tab-trend [data-pid="lax"]') && /LAx 0,41/.test(document.querySelector('#tab-trend').textContent || 'LAx 0,41'), 'nei trend compare il pannello del LAx');
       }
       st.files = []; st.res = null; st.sum = null; st.start = null; X.render();
-    }).then(cppTests);
+    }).then(monTests).then(cppTests);
     function nfmt(x) { return isFinite(x) ? x.toFixed(2) : '–'; }
+  }
+
+  /* ICP del monitor delle centraline: senza il Codman è l'ICP dei grafici, con il Codman serve solo ad allineare; accoppiamento prudente. Dati sintetici */
+  function monTests() {
+    var X = BT.hd, st = X.state, ICPm = function (m) { return 20 + 6 * Math.sin(m / 37) + 4 * Math.sin(m / 11 + 1) + 3 * Math.sin(m / 5.3); }, p2 = function (n) { return String(n).padStart(2, '0'); };
+    var b0 = new Date(2026, 10, 22, 18, 33, 0).getTime();
+    function cer(withDate) {                                       // trend del Codman: 5 ore a 10 s, con o senza la colonna Data
+      var t = withDate ? 'Date\tTime\tICP[mmHg]\n' : 'Time\tICP[mmHg]\n', k;
+      for (k = 0; k < 5 * 360; k++) { var d = new Date(b0 + k * 10000); t += (withDate ? d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + '\t' : '') + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + '\t+' + ICPm(k / 6).toFixed(1) + '\n'; }
+      return new File([t], 'trend-prova.csv');
+    }
+    function m3(o) {                                               // centraline: n minuti, orologio indietro di o.shift minuti, o.day giorni dopo, rumore e artefatti sull'ICP
+      var t = '"Timestamp";"Parametro";"Sottotipo";"Valore";\r\n', k, n = o.n || 300;
+      function row(j, par, sub, val) { t += '"' + Math.floor((b0 + (j - (o.shift || 0)) * 60000 + (o.day || 0) * 86400000) / 1000) + '";"' + par + '";"' + sub + '";' + val + ';\r\n'; }
+      for (k = 0; k < n; k++) {
+        row(k, 'pa_media', 'Invasiva', Math.round(85 + 5 * Math.sin(k / 50)));
+        var v = Math.round(ICPm(k) + (o.noise ? o.noise(k) : 0)); (o.art || []).forEach(function (q) { if (q[0] === k) v = q[1]; });
+        row(k, 'pic', '', v);
+      }
+      var a = new Uint16Array(t.length + 1); a[0] = 0xFEFF; for (k = 0; k < t.length; k++) a[k + 1] = t.charCodeAt(k);
+      return new File([a.buffer], 'export-prova.csv');
+    }
+    function load(files) { st.files = []; st.res = null; st.sum = null; st.start = null; st.err = ''; st.filter = true; return X.loadFiles(files).then(function () { X.go(); return st.res; }); }
+    function has(r, re) { return !!r && r.notes.some(function (n) { return re.test(n); }); }
+    var meanI = 0, k0; for (k0 = 0; k0 < 300; k0++) meanI += Math.round(ICPm(k0)) / 300;
+    return load([m3({ art: [[100, -37], [200, 90]] })]).then(function (r) {
+      var fin = r ? r.icp.filter(isFinite) : [], mi = fin.reduce(function (a, b) { return a + b; }, 0) / (fin.length || 1);
+      ok(!!r && r.icpMon === true && r.hasAbp && r.ix === 'lax' && !st.err && st.start && st.start.hm === '18:33', 'senza il Codman: l\'ICP dei grafici è quello del monitor delle centraline, indice LAx, ora di inizio dal primo ICP (' + (st.start && st.start.hm) + ')');
+      ok(r && r.filt.icp && r.filt.icp.range === 1 && r.filt.icp.jump === 1 && fin.length === 298 && Math.abs(mi - meanI) < 0.2, 'ICP del monitor filtrato: −37 (fuori intervallo) e 90 (salto isolato) scartati, il resto intatto (' + fin.length + ' valori, media ' + mi.toFixed(2) + ')');
+      ok(has(r, /ICP preso dal monitor delle centraline/) && /ICP del monitor 2 su 300/.test(document.getElementById('hd-card').textContent), 'lo dice e dichiara i valori scartati');
+      ok(r && r.cpp.filter(isFinite).length > 280, 'CPP calcolato con l\'ICP del monitor (' + (r ? r.cpp.filter(isFinite).length : 0) + ' minuti)');
+      st.files[0].sel.pic = -1; X.go();
+      ok(/Serve un ICP/.test(st.err), 'senza Codman e senza ICP del monitor: richiesta chiara');
+      return load([m3({ shift: 64 }), cer(true)]);
+    }).then(function (r) {
+      ok(r && r.icpMon === false && !has(r, /ICP preso dal monitor/) && has(r, /differiscono di 64 minuti/) && r.raw && r.raw.icp, 'con il Codman: l\'ICP dei grafici è quello del Codman (10 s) e quello del monitor serve solo ad allineare');
+      return load([m3({ shift: 64, noise: function (k) { return ((k * 7919) % 13 - 6) * 2.2; } }), cer(true)]);
+    }).then(function (r) {
+      var n = r && r.notes.filter(function (x) { return /non è abbastanza sicuro/.test(x); })[0] || '';
+      ok(!!n && !has(r, /differiscono di/), 'ICP troppo diversi: l\'orario non viene corretto da solo e si spiega perché (' + (/correlazione ([\d,]+)/.exec(n) || [])[1] + ' < 0,8)');
+      return load([m3({ shift: 64 }), cer(false)]);
+    }).then(function (r) {
+      ok(has(r, /non ha una data leggibile/) && r && r.n < 400 && !r.hasAbp, 'Codman senza data: le centraline non si accoppiano, lo si dice e non si crea una scala di milioni di minuti (' + (r && r.n) + ' minuti)');
+      return load([m3({ shift: 64, n: 420 }), cer(true)]);
+    }).then(function (r) {
+      ok(has(r, /differiscono di 64 minuti/) && has(r, /continuano per altre 2 ore/) && r.n >= 295 && r.n <= 301, 'centraline più lunghe del Codman: la parte dopo l\'ultimo ICP non viene considerata (' + (r && r.n) + ' minuti)');
+      return load([m3({ shift: 64, day: 3 }), cer(true)]);
+    }).then(function (r) {
+      ok(has(r, /non coprono lo stesso periodo \(3 giorni/) && !r.hasAbp, 'file di periodi diversi: spiegato, nessuna pressione accoppiata a caso');
+      st.files = []; st.res = null; st.sum = null; st.start = null; st.err = ''; X.render();
+    });
   }
 
   /* CPPopt dal LAx su più finestre, curva CO2Rx–CPP, fasce, limiti e confronto: segnali sintetici con ottimo noto */

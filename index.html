@@ -23,7 +23,7 @@
   <header class="top">
     <div class="brand">
       <img class="logo" src="assets/logo.png" alt="BrainTrack" width="56" height="56">
-      <div><b>Brain<i>Track</i></b><span>versione 0.13 · 05/12/2026</span></div>
+      <div><b>Brain<i>Track</i></b><span>versione 0.14 · 06/12/2026</span></div>
     </div>
     <button type="button" class="case-chip empty" id="case-chip"></button>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Sezioni">
@@ -52,7 +52,7 @@
       <p class="eyebrow">Come ottenere i file da importare</p>
       <ul>
         <li><b>Dati ICP e curve (Codman).</b> Dal Codman, con la chiavetta USB inserita, scegli «Download dati medi ICP» per il trend e «dati 24h curve» per la forma d'onda. Il trend si carica nel Cruscotto, le curve nella scheda Onda ICP.</li>
-        <li><b>Dati delle centraline (Margherita3).</b> Con la schermata del paziente aperta: Integrazioni di contesto (i 9 pallini in alto a destra), poi Visualizzatore Centraline, poi Scarica dati. Il file si carica nel Cruscotto insieme al trend dell'ICP: l'app sceglie da sola pressione arteriosa media invasiva, EtCO2 e temperatura vescicale, scarta i valori impossibili e allinea gli orari dei due apparecchi.</li>
+        <li><b>Dati delle centraline (Margherita3).</b> Con la schermata del paziente aperta: Integrazioni di contesto (i 9 pallini in alto a destra), poi Visualizzatore Centraline, poi Scarica dati. Il file si carica nel Cruscotto, di solito insieme al trend dell'ICP del Codman: l'app sceglie da sola pressione arteriosa media invasiva, EtCO2 e temperatura vescicale, scarta i valori impossibili e allinea gli orari dei due apparecchi (solo se gli ICP combaciano bene; il file del Codman deve avere la colonna della data). Se il file del Codman non c'è, i grafici usano l'ICP del monitor delle centraline, un valore intero al minuto, anch'esso filtrato dai valori impossibili.</li>
       </ul>
       <p class="small">I file restano nel tuo browser: l'app non li invia a nessuno e le date non vengono salvate, resta solo la giornata di ricovero.</p>
     </div>

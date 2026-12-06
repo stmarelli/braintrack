@@ -10,6 +10,8 @@
      interpolazione al minuto, media mobile di 10 minuti, EtCO2 fuori da 10–80 mmHg scartato.
    File delle centraline (Margherita3): CSV in UTF-16 con righe «Timestamp; Parametro; Sottotipo; Valore», un valore al minuto per parametro.
    L'app sceglie da sola MAP invasiva, EtCO2 e temperatura centrale, scarta i valori non plausibili e allinea l'orario all'ICP del Codman (scelte di progetto).
+   Se il file del Codman non c'è, l'ICP dei grafici è quello del monitor delle centraline (interi, uno al minuto, filtrato): CPP, LAx e dose, non il PRx.
+   Con il Codman l'orario si corregge da solo solo se la correlazione degli ICP è almeno 0,8 (con ICP veri: giusti > 0,9, casuali < 0,75); altrimenti si spiega perché e si può indicare lo scarto.
    Le date dei file servono solo a ordinare i dati e non vengono salvate: resta la giornata di ricovero. */
 (function () {
   var BT = window.BT, S = BT.store;
@@ -162,6 +164,7 @@
      minuto senza dati oltre il primo (al massimo 10). Un valore isolato viene scartato; un nuovo livello che dura almeno JUMPRUN punti
      consecutivi e coerenti tra loro viene invece accettato. Senza filtro restano solo limiti larghi (wlo, whi). */
   var FILT = {
+    icp: { name: 'ICP del monitor', lo: -10, hi: 100, jump: 20, creep: 2, wlo: -10, whi: 120 },
     abp: { name: 'pressione arteriosa', lo: 30, hi: 200, jump: 40, creep: 5, wlo: 20, whi: 250 },
     co2: { name: 'EtCO2', lo: 10, hi: 80, jump: 10, creep: 1, wlo: 10, whi: 80 },
     temp: { name: 'temperatura', lo: 30, hi: 42, jump: 1, creep: 0.2, wlo: 25, whi: 45 }
@@ -253,7 +256,7 @@
 
   /* scarto (minuti) da aggiungere agli orari di «mon» perché il suo ICP combaci con quello di «ref»: correlazione sulle medie al minuto,
      da −12 a +12 ore, con almeno 240 minuti sovrapposti. Restituisce {lag, r, n} oppure null */
-  var LAGMAX = 720, LAGMINN = 240, LAGR = 0.5;
+  var LAGMAX = 720, LAGMINN = 240, LAGR = 0.8;   // correlazione minima perché l'orario si corregga da solo (con ICP veri gli abbinamenti giusti stanno sopra 0,9, quelli casuali sotto 0,75)
   function estimateLag(ref, mon) {
     var a = binMean(ref.t, ref.v, 1), b = binMean(mon.t, mon.v, 1), best = { r: -2, lag: 0, n: 0 }, lag, j;
     for (lag = -LAGMAX; lag <= LAGMAX; lag++) {
@@ -484,14 +487,16 @@
   /* sig: { icp: {t:[min], v:[]}, abp?: {...}, co2?: {...} }; restituisce le serie al minuto e gli indici */
   function analyze(sig, opt) {
     if (!sig.icp) return { err: 'Serve una colonna ICP.' };
-    var on = !(opt && opt.filter === false), fl = {}, icp = clean(sig.icp, -10, 120);
+    var on = !(opt && opt.filter === false), fl = {}, icp;
+    if (opt && opt.icpMon) { var fi = filtSig(sig.icp, 'icp', on); fl.icp = fi.stat; icp = fi.s; }   // ICP del monitor delle centraline (un valore al minuto, artefatti): stesso filtro degli altri segnali
+    else icp = clean(sig.icp, -10, 120);
     function sg(k) { if (!sig[k]) return null; var r = filtSig(sig[k], k, on); fl[k] = r.stat; return r.s; }   // pressione, EtCO2 e temperatura: intervallo e salti improvvisi
     var abp = sg('abp'), co2 = sg('co2'), tmp = sg('temp');
     var ex = extent([icp.t].concat(abp ? [abp.t] : []).concat(co2 ? [co2.t] : []));   // la temperatura non allunga l'intervallo
     if (!isFinite(ex[0])) return null;
     var t0 = Math.ceil(ex[0]), n = Math.floor(ex[1]) - t0 + 1;
     if (n < 30) return { err: 'Registrazione troppo breve: servono almeno 30 minuti di dati.' };
-    var res = { t0: t0, n: n, hasAbp: !!abp, hasCo2: !!co2, hasPrx: false, hasRx: false, hasTemp: false, notes: [], filt: fl, filterOn: on };
+    var res = { t0: t0, n: n, hasAbp: !!abp, hasCo2: !!co2, hasPrx: false, hasRx: false, hasTemp: false, notes: [], filt: fl, filterOn: on, icpMon: !!(opt && opt.icpMon) };
     if (tmp) { var tp = { t: [], v: [] }; tmp.t.forEach(function (x, i) { if (fin(tmp.v[i]) && x - t0 >= -30 && x - t0 <= n + 30) { tp.t.push(x - t0); tp.v.push(tmp.v[i]); } }); if (tp.t.length) { res.hasTemp = true; res.tempPts = tp; } }
     res.icp = grid1(icp, t0, n);
     res.raw = {};                                                // campioni originali, se più fitti di 30 secondi: si mostrano ingrandendo il grafico
@@ -660,11 +665,11 @@
     function sel(k, label) { return '<label class="f-lab"><span class="f-name">' + label + '</span><select data-k="' + k + '">' + m3Opts(Q, f.sel[k]) + '</select></label>'; }
     return '<div class="cx-file" data-f="' + i + '"><div class="cx-fh"><b>' + esc(f.name) + '</b><span class="small">centraline · ' + Q.length + ' parametri · ' + f.m.rows + ' valori, circa uno al minuto</span><button class="lnk del" data-rm="' + i + '">Rimuovi</button></div>' +
       '<p class="small" style="max-width:74ch">L\'app ha scelto da sola i parametri utili tra quelli del file; puoi cambiarli. Pressione arteriosa: la media <b>invasiva</b>. Temperatura: quella <b>centrale</b> (vescicale), non la cutanea.</p>' +
-      '<div class="f-grid">' + sel('abp', 'Pressione arteriosa media (MAP)') + sel('co2', 'EtCO2') + sel('temp', 'Temperatura (media oraria)') + sel('pic', 'ICP del monitor (serve solo ad allineare l\'orario)') +
+      '<div class="f-grid">' + sel('abp', 'Pressione arteriosa media (MAP)') + sel('co2', 'EtCO2') + sel('temp', 'Temperatura (media oraria)') + sel('pic', 'ICP del monitor (nei grafici solo senza il file del Codman; altrimenti allinea l\'orario)') +
       '<label class="f-lab"><span class="f-name">Scarto orario in minuti (vuoto = automatico)</span><input type="number" step="1" data-k="off" placeholder="automatico" value="' + (f.off === null || f.off === undefined ? '' : f.off) + '"></label></div></div>';
   }
   function filtMsg(r) {
-    var ks = ['abp', 'co2', 'temp'].filter(function (k) { return r.filt && r.filt[k]; });
+    var ks = ['icp', 'abp', 'co2', 'temp'].filter(function (k) { return r.filt && r.filt[k]; });
     if (!ks.length) return '';
     if (!r.filterOn) return '<p class="small">Filtro dei valori non plausibili disattivato: restano solo limiti molto larghi.</p>';
     return '<p class="small">Valori scartati perché non plausibili: ' + ks.map(function (k) {
@@ -676,6 +681,17 @@
     var a = Math.abs(e.lag), c = 'correlazione dell\'ICP ' + nf(e.r, 2) + ' su ' + e.n + ' minuti';
     if (a <= 1) return 'Orario delle centraline controllato con l\'ICP del Codman: gli orologi coincidono (' + c + ').';
     return 'Orario delle centraline allineato all\'ICP del Codman: i due orologi differiscono di ' + a + ' minuti (' + (e.lag > 0 ? 'Codman avanti' : 'Codman indietro') + '; ' + c + '). Se non è corretto, indica lo scarto a mano.';
+  }
+  function spanTxt(h) { h = Math.abs(h); return h >= 48 ? Math.round(h / 24) + ' giorni' : Math.max(1, Math.round(h)) + ' ore'; }
+  /* perché l'orario delle centraline non è stato corretto da solo (serve una correlazione ≥ LAGR) */
+  function lagFail(e, cod, mon) {
+    var tail = ' Se sai di quanti minuti differiscono gli orologi, indicalo nel campo «Scarto orario» del file delle centraline.';
+    if (!e) {
+      var a0 = cod.t[0], a1 = cod.t[cod.t.length - 1], b0 = mon.t[0], b1 = mon.t[mon.t.length - 1];
+      if (b1 < a0 - LAGMAX || b0 > a1 + LAGMAX) return 'Orario delle centraline non allineato: i due file non coprono lo stesso periodo (' + spanTxt(Math.max(b0 - a1, a0 - b1) / 60) + ' di distanza). Controlla che siano dello stesso paziente.';
+      return 'Orario delle centraline non allineato: meno di 4 ore di ICP in comune con il Codman, oppure ICP troppo uniforme per il confronto.' + tail;
+    }
+    return 'Orario delle centraline non allineato: il miglior abbinamento tra gli ICP (scarto di ' + (e.lag >= 0 ? '+' : '−') + Math.abs(e.lag) + ' minuti, correlazione ' + nf(e.r, 2) + ') non è abbastanza sicuro: l\'orario si corregge da solo da ' + nf(LAGR, 1) + ' in su.' + tail;
   }
   function fileBlock(f, i) {
     if (f.m3) return m3Block(f, i);
@@ -705,14 +721,14 @@
     own();
     if (/[?&]cxdemo/.test(location.search) && !st.res && !st.demoDone) { st.demoDone = true; st.start = { d: lastDay(), hm: '08:00' }; run(demo()); return; }   // ?cxdemo: apre già calcolato con dati simulati
     var h = '<div class="cx-head"><div><p class="eyebrow">Monitoraggio ad alta densità</p><h3>ICP, pressione arteriosa, PRx o LAx, CO2Rx e dose di ICP ' + BT.evBtn('prx') + '</h3>' +
-      '<p class="small" style="max-width:74ch">Carica i file dei monitor (trend ICP del Codman e, se vuoi, il file delle centraline): l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi) oppure, con un valore al minuto, LAx (finestra di 20 minuti), CPPopt (pesato su più finestre; con il PRx anche sulle sole ultime 4 ore), CPP al massimo CO2Rx, dose di ICP (con sotto il TIL di ogni giornata); il grafico parte da tutta la registrazione e si può ingrandire fino a pochi minuti per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Dal file delle centraline l\'app sceglie da sola la pressione arteriosa media invasiva, l\'EtCO2 e la temperatura vescicale, scarta i valori impossibili e allinea gli orari all\'ICP del Codman. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
+      '<p class="small" style="max-width:74ch">Carica i file dei monitor (trend ICP del Codman e, se vuoi, il file delle centraline; senza il Codman l\'ICP si prende dal monitor delle centraline, un valore al minuto): l\'app calcola CPP, PRx (finestra di 5 minuti su medie a 10 secondi) oppure, con un valore al minuto, LAx (finestra di 20 minuti), CPPopt (pesato su più finestre; con il PRx anche sulle sole ultime 4 ore), CPP al massimo CO2Rx, dose di ICP (con sotto il TIL di ogni giornata); il grafico parte da tutta la registrazione e si può ingrandire fino a pochi minuti per blocchi di 6 ore e, se c\'è l\'EtCO2, il CO2Rx (finestra di 60 minuti). Una colonna di temperatura, se c\'è, diventa una tendenza a media oraria. Dal file delle centraline l\'app sceglie da sola la pressione arteriosa media invasiva, l\'EtCO2 e la temperatura vescicale, scarta i valori impossibili e allinea gli orari all\'ICP del Codman. Gli indici sono esplorativi e le soglie vengono da studi osservazionali.</p></div></div>';
     h += '<div class="f-act"><label class="btn primary file">Carica file ICP / pressione / EtCO2<input type="file" id="hd-file" accept=".csv,.tsv,.txt,text/csv,text/plain" multiple hidden></label><button class="btn" id="hd-demo">Prova con dati simulati</button></div>' +
       '<p class="small">Si possono caricare più file (per esempio ICP da Cerelink e pressione arteriosa dal monitor). Il PRx richiede medie a 10 secondi o più fitte; il file delle centraline ha un valore al minuto, quindi con quello l\'app usa il LAx al posto del PRx, con soglie non validate e un potere discriminante inferiore: i limiti compaiono nei risultati. Le date presenti nei file servono solo a ordinare i dati: non vengono salvate, resta la giornata di ricovero.</p>';
     if (st.err) h += '<p class="f-msg bad">' + esc(st.err) + '</p>';
     if (st.files.length) {
       h += st.files.map(fileBlock).join('');
       h += '<label class="f-lab chk" style="margin-top:12px"><input type="checkbox" id="hd-filt"' + (st.filter !== false ? ' checked' : '') + '> Scarta i valori non plausibili (consigliato)</label>' +
-        '<p class="small" style="max-width:74ch">Pressione arteriosa fuori da 30–200 mmHg, EtCO2 fuori da 10–80 mmHg (come nella pipeline del CO2Rx), temperatura fuori da 30–42 °C, e valori isolati che saltano di colpo (più di 40 mmHg, 10 mmHg o 1 °C da un minuto al successivo) e poi tornano indietro. Sono soglie scelte per questo progetto, non da una linea guida: dopo il calcolo trovi quanti valori sono stati scartati.</p>';
+        '<p class="small" style="max-width:74ch">Pressione arteriosa fuori da 30–200 mmHg, EtCO2 fuori da 10–80 mmHg (come nella pipeline del CO2Rx), temperatura fuori da 30–42 °C e, se l\'ICP è quello del monitor delle centraline, ICP fuori da −10…100 mmHg, e valori isolati che saltano di colpo (più di 40 mmHg per la pressione, 20 per l\'ICP, 10 per l\'EtCO2 e 1 °C per la temperatura da un minuto al successivo) e poi tornano indietro. Sono soglie scelte per questo progetto, non da una linea guida: dopo il calcolo trovi quanti valori sono stati scartati.</p>';
       h += '<div class="f-top" style="margin-top:12px"><label class="f-lab">Giornata di ricovero dell\'inizio registrazione<input type="number" id="hd-day" min="1" max="99" value="' + (st.start ? st.start.d : lastDay()) + '"></label><label class="f-lab">Ora di inizio<input type="time" id="hd-hm" value="' + (st.start ? st.start.hm : '08:00') + '"></label></div>' +
         '<div class="f-act"><button class="btn primary" id="hd-go">Calcola</button></div>';
     }
@@ -821,6 +837,7 @@
   function addM3(name, m) {
     var sel = pickM3(m.series), first = Infinity;
     ['abp', 'co2', 'temp', 'pic'].forEach(function (k) { if (sel[k] >= 0) first = Math.min(first, m.series[sel[k]].t[0]); });
+    if (sel.pic >= 0) first = m.series[sel.pic].t[0];            // se serve, l'ICP del monitor è il primo segnale: da lì parte la registrazione
     if (isFinite(first) && !st.start) st.start = { d: lastDay(), hm: todOf(localMin(first)), weak: true };   // ora proposta, poi sostituita da quella del file con l'ICP
     st.files.push({ name: name, m3: true, m: m, sel: sel, off: null });
   }
@@ -857,28 +874,36 @@
       ['icp', 'abp', 'co2', 'temp'].forEach(function (k) { if (b.sig[k] && !abs[k]) abs[k] = { t: b.t, v: b.sig[k] }; });
     });
     if (st.err) { render(); return; }
-    if (!abs.icp) { st.err = 'Serve almeno una colonna ICP (per esempio il file dei trend del Codman).'; render(); return; }
+    var hasCod = !!abs.icp, icpMon = false;                      // ICP da una tabella (Codman): se c'è, l'ICP del monitor delle centraline serve solo ad allineare l'orario
+    if (!hasCod && !m3s.some(function (f) { return f.sel.pic >= 0; })) { st.err = 'Serve un ICP: il file dei trend del Codman oppure il file delle centraline con l\'ICP del monitor.'; render(); return; }
+    var noDate = hasCod && abs.icp.t.length && abs.icp.t[abs.icp.t.length - 1] < 1e6;   // senza data i minuti restano vicini a zero, le centraline sono nel 2020…
     m3s.forEach(function (f) {                                   // file delle centraline: parametri scelti, orario locale, scarto rispetto all'ICP del Codman
+      if (noDate) { notes.push('Le misure delle centraline non sono state usate: il file del Codman non ha una data leggibile (solo l\'ora), quindi non si può accoppiare alle centraline, che hanno data e ora. Controlla la colonna «Data» del file; se non c\'è, esporta il trend con la data.'); return; }
       var pic = f.sel.pic >= 0 ? f.m.series[f.sel.pic] : null, off = 0;
       function loc(q) { return { t: q.t.map(localMin), v: q.v }; }
       if (f.off !== null && f.off !== undefined && isFinite(f.off)) { off = f.off; notes.push('Orario delle centraline spostato di ' + (off >= 0 ? '+' : '−') + Math.abs(off) + ' minuti, come hai indicato.'); }
-      else if (pic) {
+      else if (hasCod && pic) {
         var e = estimateLag(abs.icp, loc(pic));
         if (e && e.r >= LAGR) { off = e.lag; notes.push(lagMsg(e)); }
-        else notes.push('Orario delle centraline non allineato: l\'ICP del monitor non assomiglia abbastanza a quello del Codman' + (e ? ' (correlazione massima ' + nf(e.r, 2) + ')' : '') + '. Se sai di quanti minuti differiscono gli orologi, indicalo nel campo «Scarto orario».');
-      } else notes.push('Orario delle centraline non allineato: manca l\'ICP del monitor da confrontare con il Codman. Se gli orologi differiscono, indica lo scarto.');
+        else notes.push(lagFail(e, abs.icp, loc(pic)));
+      } else if (hasCod) notes.push('Orario delle centraline non allineato: manca l\'ICP del monitor da confrontare con il Codman. Se gli orologi differiscono, indica lo scarto.');
+      if (!hasCod && !abs.icp && pic) {                          // nessun file del Codman: l'ICP delle centraline è l'unico ICP
+        abs.icp = { t: loc(pic).t.map(function (x) { return x + off; }), v: pic.v }; icpMon = true;
+        notes.push('ICP preso dal monitor delle centraline (un valore al minuto, a numeri interi) perché non c\'è il file del Codman: si calcolano CPP, LAx e dose di ICP, non il PRx, che richiede le medie a 10 secondi. Se carichi anche il file del Codman, si usa quello.');
+      }
       ['abp', 'co2', 'temp'].forEach(function (k) { if (f.sel[k] >= 0 && !abs[k]) { var q = loc(f.m.series[f.sel[k]]); abs[k] = { t: q.t.map(function (x) { return x + off; }), v: q.v }; } });
     });
-    var t0 = abs.icp.t[0];                                      // origine: primo istante dell'ICP, a cui si riferisce l'ora di inizio
+    var t0 = abs.icp.t[0], tEnd = abs.icp.t[abs.icp.t.length - 1], over = 0;   // origine: primo istante dell'ICP, a cui si riferisce l'ora di inizio; le misure dopo l'ultimo ICP non servono a CPP né a indici
     Object.keys(abs).forEach(function (k) {
       var a = abs[k], t = [], v = [];
-      for (var i = 0; i < a.t.length; i++) if (a.t[i] >= t0) { t.push(a.t[i] - t0); v.push(a.v[i]); }
+      for (var i = 0; i < a.t.length; i++) { if (a.t[i] < t0) continue; if (a.t[i] > tEnd) { over = Math.max(over, a.t[i] - tEnd); continue; } t.push(a.t[i] - t0); v.push(a.v[i]); }
       if (t.length) abs[k] = { t: t, v: v }; else { delete abs[k]; notes.push('Nessun valore di ' + FILT[k].name + ' nel periodo dell\'ICP: non usato.'); }
     });
-    run(abs, notes);
+    if (over >= 60) notes.push('Dopo l\'ultimo valore di ICP le misure delle centraline continuano per altre ' + spanTxt(over / 60) + ': non considerate.');
+    run(abs, notes, icpMon);
   }
-  function run(sig, notes) {
-    var res = analyze(sig, { filter: st.filter !== false });
+  function run(sig, notes, icpMon) {
+    var res = analyze(sig, { filter: st.filter !== false, icpMon: !!icpMon });
     if (!res) { st.err = 'Nessun dato utilizzabile.'; st.res = null; render(); return; }
     if (res.err) { st.err = res.err; st.res = null; render(); return; }
     if (notes && notes.length) res.notes = notes.concat(res.notes);
