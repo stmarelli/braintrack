@@ -125,6 +125,18 @@
     Q('#ward-root [data-w="view"][data-v="arch"]').click();
     var row = Q('#wd-arch [data-case="BT-001"]');
     ok(!!row && /Trasferimento/.test(row.textContent) && /Emorragia subaracnoidea/.test(row.textContent), 'elenco dei pazienti archiviati con patologia e motivo');
+    // eliminare un paziente archiviato: conferma in due passaggi, dopo aver visto cosa si perde (con un caso di prova, per non toccare BT-001)
+    var prevCur = S.cur().id; S.createCase('BT-009', 'TBI'); S.addEntry('ghost', S.mk(2, '09:00'), { glu: 150 }); S.discharge('BT-009', 'trasf');
+    var nIn = S.list().length, uid9 = S.state().cases['BT-009'].uid; S.setCurrent(prevCur); BT.ward.render();
+    var r9 = Q('#wd-arch [data-case="BT-009"]');
+    ok(!!r9 && !!r9.querySelector('[data-w="del"]') && !Q('#wd-arch [data-w="out"]'), 'ogni paziente archiviato ha il pulsante «Elimina»');
+    r9.querySelector('[data-w="del"]').click();
+    ok(dlg.open && /Eliminare BT-009\?/.test(dlg.textContent) && /la misura/.test(dlg.textContent) && /per sempre/.test(dlg.textContent) && /Non si può annullare/.test(dlg.textContent) && !!dlg.querySelector('[data-w="savecopy"]') && !!S.state().cases['BT-009'], 'eliminare un archiviato: la finestra dice cosa si perde e non cancella ancora');
+    dlg.querySelector('[data-w="dodel"]').click();
+    ok(!!S.state().cases['BT-009'] && /Conferma: elimina BT-009/.test(dlg.querySelector('[data-w="dodel"]').textContent) && dlg.querySelector('[data-w="dodel"]').classList.contains('danger'), 'il primo clic chiede conferma: il paziente c\'è ancora');
+    dlg.querySelector('[data-w="dodel"]').click();
+    ok(!dlg.open && !S.state().cases['BT-009'] && S.list().length === nIn - 1 && S.cur().id === prevCur && !Q('#wd-arch [data-case="BT-009"]') && /BT-009 eliminato/.test(Q('#ward-root').textContent) && S.meta().gone.some(function (g) { return g.uid === uid9; }), 'secondo clic: paziente eliminato, quello aperto resta lo stesso, cancellazione pronta per gli altri dispositivi');
+    row = Q('#wd-arch [data-case="BT-001"]');
     row.querySelector('[data-w="open"]').click();
     ok(!Q('#tab-cruscotto').hidden && S.cur().id === 'BT-001' && /Archiviato/.test(Q('#ov-head').textContent) && QA('#ov-tiles .gt').length === 22 && !Q('#ov-head [data-w="out"]'), 'dall\'archivio si rivedono i dati nel Cruscotto');
     BT.showTab('reparto', true); Q('#wd-arch [data-case="BT-001"] [data-w="place"]').click(); dlg.querySelector('[data-w="setbed"][data-bed="5"]').click();
@@ -415,6 +427,14 @@
     HT.start = { d: 1, hm: '00:00' }; HT.cwin = 24; BT.hd.run(shiftRec());
     var vEnd = HT.sum.ixc.ok ? HT.sum.ixc.v : NaN, hd = function () { return H('#hd-opt-h').textContent; }, row = function () { return H('#hd-opt tbody tr').textContent; };
     ok(!H('#hd-atnote') && /^CPPopt: LAx/.test(hd()) && /CPPopt alla fine della registrazione: LAx/.test(win()), 'senza scelte il CPPopt è quello della fine della registrazione (' + vEnd.toFixed(1) + ')');
+    var nowT = H('#hd-now') ? H('#hd-now').textContent : '', pwR = HA('#hd-perwin tbody tr'), mwx = HT.sum.ixc.raw, pwv = BT.hd.perWin(mwx);
+    ok(/^Alla fine della registrazione/.test(nowT) && /CPP \d+ mmHg/.test(nowT) && /CPPopt \d+ · scarto [+−]?\d+ mmHg: (dentro|sotto|sopra) la fascia ± 5/.test(nowT) && /LAx ultima ora: mediana −?[\d,]+ \(IQR/.test(nowT) && /minuti validi su 60/.test(nowT) && /per il LAx non ci sono soglie validate/.test(nowT), 'riquadro «adesso»: CPP, CPPopt, scarto dalla fascia e LAx dell\'ultima ora con il suo limite (' + nowT.replace(/\s+/g, ' ').slice(0, 150) + ')');
+    ok(pwR.length === 7 && /ultima ora/.test(pwR[0].textContent) && /ultime 24 ore/.test(pwR[6].textContent) && /\d+ su \d+/.test(pwR[2].textContent) && pwv.some(function (o) { return isFinite(o.v); }) && pwv.reduce(function (a, o) { return a + o.n; }, 0) === mwx.n && pwv.reduce(function (a, o) { return a + o.tot; }, 0) === mwx.tot && pwv.every(function (o) { if (!isFinite(o.v)) return true; var vs = mwx.fits.filter(function (q) { return q.h === o.h; }).map(function (q) { return q.v; }); return o.v >= Math.min.apply(null, vs) - 1e-9 && o.v <= Math.max.apply(null, vs) + 1e-9; }), 'tabella per finestra: sette righe da 1 a 24 ore, curve accettate e valutate che tornano con il totale, ogni valore dentro quello delle sue curve');
+    var pwF = BT.hd.perWin({ by: { 1: { tot: 8, n: 5 }, 2: { tot: 8, n: 2 }, 4: { tot: 6, n: 3 } }, fits: [{ h: 1, v: 70, w: 1 }, { h: 1, v: 80, w: 3 }, { h: 1, v: 75, w: 1 }, { h: 1, v: 72, w: 1 }, { h: 1, v: 73, w: 1 }, { h: 2, v: 60, w: 1 }, { h: 2, v: 62, w: 1 }, { h: 4, v: 90, w: 1 }, { h: 4, v: 92, w: 1 }, { h: 4, v: 94, w: 1 }] });
+    ok(Math.abs(pwF[0].v - (70 + 240 + 75 + 72 + 73) / 7) < 1e-9 && pwF[1].v === undefined && pwF[1].n === 2 && Math.abs(pwF[2].v - 92) < 1e-9 && pwF[3].tot === 0 && pwF.length === 7, 'valore di finestra: media pesata delle sole curve accettate, assente con meno di 3 curve, «dati insufficienti» senza dati');
+    var pA = []; for (var qi = 0; qi < 100; qi++) pA.push(qi >= 70 && qi < 95 ? (qi - 70) / 100 : NaN);
+    var lh1 = BT.hd.lastHour({ prx: pA }, 99), lh2 = BT.hd.lastHour({ prx: pA }, 85), lh3 = BT.hd.lastHour({ prx: pA.map(function (x, i) { return i < 85 ? NaN : x; }) }, 99);
+    ok(lh1.n === 25 && lh1.span === 60 && Math.abs(lh1.med - 0.12) < 1e-9 && lh1.p25 === 0 && lh1.last.i === 94 && lh1.last.ago === 5 && lh2.n === 16 && lh2.med === undefined && lh2.last.ago === 0 && lh3.n === 10 && lh3.med === undefined && lh3.last.i === 94, 'LAx ultima ora: mediana dei valori validi se almeno 20 su 60; sotto, non valutabile ma con l\'ultimo valore valido');
     BT.hd.setView(1200, 1260);
     var at1 = BT.hd.optAt(HT.res, 1260, 24), v1 = at1.ixc.ok ? at1.ixc.v : NaN;
     ok(HT.view.b === 1260 && /^CPPopt alle G1 21:00: LAx/.test(hd()) && Math.abs(v1 - HT.res.cppopt[1260]) < 1e-9 && Math.abs(v1 - 65) <= 6 && Math.abs(vEnd - 85) <= 6 && row().indexOf(String(Math.round(v1))) > 0 && /fino a G1 2(0|1):/.test(row()), 'con una finestra il CPPopt è quello della sua fine, uguale alla linea tratteggiata: ' + v1.toFixed(1) + ' mmHg a G1 21:00 (vero 65) contro ' + vEnd.toFixed(1) + ' alla fine (vero 85)');
@@ -430,9 +450,11 @@
     ok(endBack && Math.abs(clicked - 1440) <= 3 && !!H('#hd-atnote'), 'un clic sul grafico sceglie il momento (' + clicked + '); «torna alla fine» lo toglie');
     BT.hd.setMoment(10);
     ok(/non determinabile/.test(row()) && /almeno 30 minuti/.test(row()), 'troppo vicino all\'inizio: detto chiaramente');
+    ok(/LAx ultima ora non valutabile: \d+ minuti validi su 11 \(ne servono 20\)/.test(H('#hd-now').textContent), 'all\'inizio il LAx dell\'ultima ora è dichiarato non valutabile, non un numero da pochi minuti');
     var dm2 = BT.hd.demo(1); HT.start = { d: 1, hm: '08:00' }; BT.hd.run({ icp: dm2.icp, abp: dm2.abp, co2: dm2.co2 }); BT.hd.setView(300, 360);
     var px = BT.hd.optAt(HT.res, 360, 24);
     ok(HT.res.ix === 'prx' && /^CPPopt alle G1 14:00: PRx/.test(hd()) && px.ix4 && /4 ore fino a quel momento/.test(H('#hd-opt').textContent) && (!px.ixc.ok || Math.abs(px.ixc.v - HT.res.cppopt[360]) < 1e-9), 'anche con il PRx: più finestre e ultime 4 ore al momento scelto');
+    ok(/PRx ultima ora/.test(H('#hd-now').textContent) && !H('#hd-perwin') && !/per il LAx/.test(H('#hd-now').textContent), 'con il PRx: riquadro «adesso» con il PRx dell\'ultima ora, senza tabella per finestra (c\'è la riga delle ultime 4 ore)');
     BT.hd.run({ icp: dz.icp }); var reset = HT.view === null && HT.at === null;
     BT.hd.run(recd(72)); H('#hd-spans [data-span="1440"]').click();
     ok(reset && HA('#hd-spans [data-span]').map(function (b) { return b.dataset.span; }).join() === '0,1440,720,360,60,15' && span() === 1440 && HA('#hd-ts g.hd-til').length <= 2 && /blocco di 6 h/.test(H('#hd-ts').textContent), 'nuovi dati: si riparte da tutto; su più giorni ci sono anche le finestre da 24 e 12 ore');

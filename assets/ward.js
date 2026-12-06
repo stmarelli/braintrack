@@ -80,13 +80,13 @@
 
   /* ---------- elenchi: casi senza letto e pazienti archiviati ---------- */
   function table(list, arch) {
-    return '<div class="reg-w"><table class="reg"><thead><tr><th>Caso</th><th>Patologia</th>' + (arch ? '<th>Motivo</th>' : '') + '<th>Giornate</th><th>Misure</th><th></th></tr></thead><tbody>' +
+    return '<div class="reg-w"><table class="reg wd-t"><thead><tr><th>Caso</th><th>Patologia</th>' + (arch ? '<th>Motivo</th>' : '') + '<th>Giornate</th><th>Misure</th><th></th></tr></thead><tbody>' +
       list.map(function (c) {
         var t = lastT(c);
         return '<tr data-case="' + c.id + '"><td class="mono"><b>' + c.id + '</b>' + (c.sample ? ' <span class="small">simulato</span>' : '') + '</td><td>' + pname(c.pathology) + '</td>' + (arch ? '<td>' + (WHY[c.stay.why] || '–') + '</td>' : '') +
           '<td class="mono">' + (t ? S.dayOf(t) : '–') + '</td><td class="mono">' + c.entries.length + '</td><td class="act"><button type="button" class="lnk" data-w="open" data-id="' + c.id + '">Vedi dati</button>' +
           '<button type="button" class="lnk" data-w="place" data-id="' + c.id + '">' + (arch ? 'Rimetti a letto' : 'Metti a letto') + '</button>' +
-          (arch ? '' : '<button type="button" class="lnk" data-w="out" data-id="' + c.id + '">Archivia</button>') + '</td></tr>';
+          (arch ? '<button type="button" class="lnk del" data-w="del" data-id="' + c.id + '">Elimina</button>' : '<button type="button" class="lnk" data-w="out" data-id="' + c.id + '">Archivia</button>') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   function render() {
@@ -138,6 +138,14 @@
       '<label class="f-lab"><span class="f-name">Motivo</span><select id="wd-why">' + Object.keys(WHY).map(function (k) { return '<option value="' + k + '">' + WHY[k] + '</option>'; }).join('') + '</select></label>' +
       '<div class="f-act"><button type="button" class="btn primary" data-w="doout" data-id="' + id + '">' + (b ? 'Togli e archivia' : 'Archivia') + '</button>' + cancel + '</div>');
   }
+  function askDel(id) {
+    var c = S.state().cases[id]; if (!c) return;
+    var t = lastT(c), on = BT.sync && BT.sync.enabled();
+    dlg('<p class="eyebrow">Pazienti archiviati</p><h3>Eliminare ' + id + '?</h3>' +
+      '<p class="small">Si cancellano per sempre il quadro d\'ingresso, ' + (c.entries.length === 1 ? 'la misura' : 'le ' + c.entries.length + ' misure') + ' e le sintesi salvate di questo paziente' + (t ? ' (fino alla giornata ' + S.dayOf(t) + ')' : '') + '. ' +
+      (on ? '<b>Sparisce anche dall\'archivio online e da tutti i dispositivi collegati.</b>' : 'Restano solo le copie già salvate in un file o su altri dispositivi.') + ' Non si può annullare.</p>' +
+      '<div class="f-act"><button type="button" class="btn" data-w="savecopy" data-id="' + id + '">Salva prima una copia in un file</button><button type="button" class="btn" data-w="dodel" data-id="' + id + '">Elimina definitivamente</button>' + cancel + '</div>');
+  }
   function askPlace(id) {
     var free = freeBeds(), h = '';
     S.BEDS.forEach(function (b) { h += '<button type="button" class="btn" data-w="setbed" data-id="' + id + '" data-bed="' + b + '"' + (free.indexOf(b) < 0 ? ' disabled' : '') + '>Letto ' + b + (free.indexOf(b) < 0 ? ' · ' + S.occupant(b) : '') + '</button>'; });
@@ -157,6 +165,13 @@
     open: function (b) { note = ''; open(b.dataset.id); },
     out: function (b) { askOut(b.dataset.id); },
     place: function (b) { askPlace(b.dataset.id); },
+    del: function (b) { askDel(b.dataset.id); },
+    savecopy: function (b) { BT.files.saveFile('braintrack-' + b.dataset.id + '.json', S.exportJSON(b.dataset.id), 'application/json').then(function (r) { if (r === 'share' || r === 'download') { b.textContent = 'Copia salvata'; b.disabled = true; } }); },
+    dodel: function (b) {
+      var id = b.dataset.id;
+      if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Conferma: elimina ' + id + (BT.sync.enabled() ? ' su tutti i dispositivi' : ''); b.classList.add('danger'); return; }
+      S.deleteCase(id); close(); note = id + ' eliminato.'; refresh();
+    },
     close: close,
     path: function (b) { pick = b.dataset.p; Array.prototype.forEach.call(document.querySelectorAll('#wd-path [data-p]'), function (x) { x.setAttribute('aria-pressed', x.dataset.p === pick); }); },
     create: function (b) {

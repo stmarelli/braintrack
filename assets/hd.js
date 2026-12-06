@@ -34,6 +34,8 @@
   var MWFIT = { up: true, span: 0.2, region: [-0.3, 0.6] };   // criteri di accettazione di Beqiri 2023 (messi a punto per il PRx), su indice trasformato di Fisher
   var CXFIT = { up: false, span: 0.1, r2: 0.5 };      // curva CO2Rx–CPP: massimo; R² più alto perché su rumore compare facilmente (scelta di progetto)
   var BAND = 5, LIMIX = 0.3;                          // fascia ± 5 mmHg (COGiTATE, Tas 2021); limiti di reattività: soglia 0,3 sull'indice pressorio (Donnelly 2017), TH sul CO2Rx (Gritti 2026)
+  var LASTN = 60, LASTMIN = 20;                       // indicatore «ultima ora»: minuti considerati e minuti validi minimi (scelta di progetto)
+  var PWMIN = 3;                                      // tabella per finestra: curve accettate minime (oltre a un terzo di quelle valutate) perché compaia un valore (scelta di progetto)
   var CXMIN = 360, CXLOW = 720;                       // minuti di CO2Rx validi: minimo per tentare la curva, sotto i quali è dichiarata fragile
 
   /* ---------- lettura dei file ---------- */
@@ -339,19 +341,20 @@
   /* CPPopt al minuto m: una curva per ogni finestra di correlazione del LAx e per ogni finestra di tempo; media dei minimi con un peso che cresce
      con la bontà della curva a U e con un LAx basso sul fondo (i due criteri di Depreitere 2014, che non ne scrive la formula: qui R² × (1 − LAx al fondo) / 2) */
   function cppoptMW(cppm, zs, m) {
-    var acc = [], tot = 0;
+    var acc = [], tot = 0, by = {};                              // by: per ogni finestra di tempo, curve valutate (tot) e accettate (n)
     zs.forEach(function (z, ti) {
       var B = {}, nv = 0, j = m;
       CPPH.forEach(function (h) {
         for (var from = Math.max(0, m - h * 60 + 1); j >= from; j--) if (fin(cppm[j]) && fin(z[j]) && addBin(B, cppm[j], z[j])) nv++;
         if (nv < h * 30) return;                                 // almeno metà della finestra con dati validi
-        tot++; var r = binFit(B, nv, MWFIT); if (r.ok) { r.h = h; r.lax = LAXT[ti]; r.w = r.r2 * (1 - Math.tanh(par(r.f, r.v))) / 2; acc.push(r); }
+        tot++; var bh = by[h] || (by[h] = { tot: 0, n: 0 }); bh.tot++;
+        var r = binFit(B, nv, MWFIT); if (r.ok) { bh.n++; r.h = h; r.lax = LAXT[ti]; r.w = r.r2 * (1 - Math.tanh(par(r.f, r.v))) / 2; acc.push(r); }
       });
     });
     var need = Math.max(MWMIN, Math.ceil(tot / 3));
-    if (acc.length < need) return { ok: false, m: m, n: acc.length, tot: tot, why: tot ? 'solo ' + acc.length + ' curve su ' + tot + ' superano i criteri (ne servono ' + need + ')' : 'dati insufficienti' };
+    if (acc.length < need) return { ok: false, m: m, n: acc.length, tot: tot, by: by, why: tot ? 'solo ' + acc.length + ' curve su ' + tot + ' superano i criteri (ne servono ' + need + ')' : 'dati insufficienti' };
     var sw = 0, sv = 0; acc.forEach(function (q) { sw += q.w; sv += q.w * q.v; });
-    return { ok: true, m: m, v: sv / sw, n: acc.length, tot: tot, fits: acc, sw: sw };
+    return { ok: true, m: m, v: sv / sw, n: acc.length, tot: tot, fits: acc, sw: sw, by: by };
   }
   function mwSeries(cppm, zs, n) {
     var out = new Array(n), m, k, last = null; for (m = 0; m < n; m++) out[m] = NaN;
@@ -415,9 +418,9 @@
   /* curva dell'indice pressorio a più finestre (LAx o PRx): media pesata delle parabole accettate */
   function idxCurve(res, c) {
     c = c || res.curve; if (!res.hasPrx || !c) return null;
-    if (!c.ok) return { ok: false, why: c.why, pts: [] };
+    if (!c.ok) return { ok: false, why: c.why, pts: [], raw: c };
     var comp = composite(c);
-    return { ok: true, v: c.v, comp: comp, pts: [], mw: c, lim: limitsOf(comp, c.v, goodIx), flat: flatSide(comp, c.v) };
+    return { ok: true, v: c.v, comp: comp, pts: [], mw: c, raw: c, lim: limitsOf(comp, c.v, goodIx), flat: flatSide(comp, c.v) };
   }
   /* con il PRx, in più, la sola finestra delle ultime 4 ore (Aries 2012) */
   function win4Curve(res, c) {
@@ -796,11 +799,56 @@
     var cw = $('#hd-cwin'); if (cw) cw.onchange = function () { if (own()) { render(); return; } st.cwin = +this.value; st.sum = summarize(st.res, opts()); st.msg = ''; render(); };
     var back = $('#hd-atend'); if (back) back.onclick = function () { setMoment(st.res.n - 1); };
   }
+  /* indice (LAx o PRx) negli ultimi LASTN minuti fino al minuto m: mediana dei valori validi (se almeno LASTMIN) e ultimo valore valido */
+  function lastHour(res, m) {
+    var a = Math.max(0, m - LASTN + 1), v = finite(res.prx.slice(a, m + 1)), o = { n: v.length, span: m - a + 1, last: null }, i;
+    for (i = m; i >= 0; i--) if (fin(res.prx[i])) { o.last = { i: i, v: res.prx[i], ago: m - i }; break; }
+    if (v.length >= LASTMIN) { o.med = median(v); o.q1 = quant(v, 0.25); o.q3 = quant(v, 0.75); o.p25 = 100 * v.filter(function (x) { return x > 0.25; }).length / v.length; }
+    return o;
+  }
+  /* CPP ottimo di ogni finestra di tempo: media pesata delle sole curve accettate con quella finestra, se sono almeno un terzo di quelle valutate (e non meno di PWMIN) */
+  function perWin(c) {
+    return CPPH.map(function (h) {
+      var b = c.by && c.by[h]; if (!b) return { h: h, tot: 0, n: 0 };
+      var f = c.fits ? c.fits.filter(function (q) { return q.h === h; }) : [], o = { h: h, tot: b.tot, n: b.n };
+      if (f.length >= Math.max(PWMIN, Math.ceil(b.tot / 3))) { var sw = 0, sv = 0; f.forEach(function (q) { sw += q.w; sv += q.w * q.v; }); o.v = sv / sw; }
+      return o;
+    });
+  }
+  function sgn(d) { return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d); }
+  /* riquadro «adesso»: dove sta il CPP rispetto al CPPopt e come va l'indice nell'ultima ora (al momento scelto, o alla fine della registrazione) */
+  function nowHtml(r, s) {
+    if (!r.hasPrx || !s.ixc) return '';
+    var m = s.m !== null ? s.m : r.n - 1, nm = ixn(), h = '<div class="note" id="hd-now"><b>' + (s.m !== null ? 'Alle ' + xlab(m) : 'Alla fine della registrazione, ' + xlab(m)) + '</b>', ci = -1, i;
+    for (i = m; i >= Math.max(0, m - 30); i--) if (fin(r.cppm[i])) { ci = i; break; }
+    if (ci >= 0) {
+      h += '<br>CPP <b>' + nf(r.cppm[ci], 0) + '</b> mmHg' + (ci < m ? ' (alle ' + xlab(ci) + ')' : '') + ', mediana degli ultimi 5 minuti';
+      if (s.ixc.ok) { var d = Math.round(r.cppm[ci]) - Math.round(s.ixc.v); h += ' · CPPopt <b>' + nf(s.ixc.v, 0) + '</b> · scarto ' + sgn(d) + ' mmHg: ' + (Math.abs(d) <= BAND ? 'dentro' : d < 0 ? 'sotto' : 'sopra') + ' la fascia ± ' + BAND; }
+      else h += ' · CPPopt non determinabile in questo momento';
+    } else h += '<br>CPP: nessun valore negli ultimi 30 minuti.';
+    var q = lastHour(r, m);
+    if (fin(q.med)) h += '<br>' + nm + ' ultima ora: mediana <b>' + nf(q.med, 2) + '</b> (IQR ' + nf(q.q1, 2) + '–' + nf(q.q3, 2) + ') con ' + q.n + ' minuti validi su ' + q.span + ' · tempo > 0,25: ' + nf(q.p25, 0) + '% · ' + (q.med > 0.25 ? 'sopra 0,25' : q.med > 0.05 ? 'tra 0,05 e 0,25' : 'fino a 0,05') + (r.ix === 'lax' ? ' (zone del PRx, solo come confronto: per il LAx non ci sono soglie validate)' : ' (zone del PRx)');
+    else h += '<br>' + nm + ' ultima ora non valutabile: ' + q.n + ' minuti validi su ' + q.span + ' (ne servono ' + LASTMIN + ').' + (q.last ? ' Ultimo valore valido: ' + nf(q.last.v, 2) + ' alle ' + xlab(q.last.i) + (q.last.ago ? ' (' + q.last.ago + ' minuti prima)' : '') + '.' : '');
+    return h + '</div>';
+  }
+  /* tabella: il CPP ottimo che darebbe ciascuna finestra di tempo da sola (solo con il LAx) */
+  function perWinHtml(r, x) {
+    var c = x && x.raw; if (r.ix !== 'lax' || !c || !c.by) return '';
+    var body = perWin(c).map(function (o) {
+      var lab = o.h === 1 ? 'ultima ora' : 'ultime ' + o.h + ' ore';
+      if (!o.tot) return '<tr><td>' + lab + '</td><td colspan="3" class="small">dati insufficienti in questa finestra</td></tr>';
+      var d = fin(o.v) && x.ok ? Math.round(o.v) - Math.round(x.v) : null;
+      return '<tr><td>' + lab + '</td><td class="mono">' + (fin(o.v) ? '<b>' + nf(o.v, 0) + '</b>' : '<span class="small">non determinabile</span>') + '</td><td class="mono">' + o.n + ' su ' + o.tot + '</td><td class="mono">' + (d === null ? '–' : sgn(d)) + '</td></tr>';
+    }).join('');
+    return '<h4 style="margin-top:18px">CPP ottimale finestra per finestra (curve calcolate alle ' + xlab(c.m) + ')</h4><div class="reg-w"><table class="reg" id="hd-perwin"><thead><tr><th>Dati usati</th><th>CPP ottimale</th><th>Curve accettate</th><th>Scarto dal complessivo</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<p class="small">Ogni riga usa solo i dati delle ultime ore indicate, con le correlazioni del LAx da ' + LAXT[0] + ' a ' + LAXT[LAXT.length - 1] + ' minuti; il valore compare se almeno un terzo delle sue curve, e non meno di ' + PWMIN + ', supera i criteri (scelta di progetto). Il CPPopt complessivo è la media pesata di tutte le curve. Una finestra recente che indica un ottimo diverso da quelle lunghe può segnalare un cambiamento o solo rumore: le finestre corte sono le meno affidabili (su dati simulati, con sole finestre da 1–2 ore il metodo dà un valore anche senza un vero ottimo nel 16% dei momenti e ritrova quello vero nel 9%, contro il 7% e l\'84% con tutte le finestre). Nessuno di questi valori è un obiettivo di terapia validato.</p>';
+  }
   function optBlock(r, s) {
     var x = s.ixc, c = s.co2c, a = s.agree, nm = r.ix === 'lax' ? 'LAx' : 'PRx', at = s.m !== null;
     var h = '<h4 style="margin-top:18px" id="hd-opt-h">CPPopt' + (at ? ' alle ' + xlab(s.m) : '') + ': ' + (x ? nm + ' su più finestre' : '') + (s.ix4 ? ', ultime 4 ore' : '') + (x && c ? ' e ' : '') + (c ? 'CO2Rx' : '') + ' sullo stesso asse del CPP ' + BT.evBtn('prx') + (r.ix === 'lax' ? BT.evBtn('lax') : '') + (c ? BT.evBtn('co2rx') : '') + '</h4>';
     if (at) h += '<p class="note" id="hd-atnote"><b>Valori al momento scelto, ' + xlab(s.m) + '.</b> Sono calcolati con i soli dati precedenti' + (x ? ' (fino a ' + (r.ix === 'lax' ? '24' : '8') + ' ore per il ' + nm + ')' : '') + ', come si sarebbero visti al letto in quell\'istante, non con i soli minuti della finestra: in pochi minuti il CPP non varia abbastanza per una curva.' +
       (s.last ? ' Ultimo CPPopt valido prima di quel momento: <b>' + nf(s.last.v, 0) + '</b>, alle ' + xlab(s.last.i) + '.' : '') + ' <button type="button" class="lnk" id="hd-atend">Torna alla fine della registrazione</button></p>';
+    h += nowHtml(r, s);
     if (c) h += '<div class="f-act" style="margin:4px 0"><label class="f-lab" style="flex-direction:row;gap:8px;align-items:center">Curva del CO2Rx calcolata su <select id="hd-cwin">' + [[12, 'le ultime 12 ore'], [24, 'le ultime 24 ore'], [0, 'tutta la registrazione']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === st.cwin ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>';
     h += '<div class="cx-charts"><div id="hd-curve"></div></div><div class="reg-w"><table class="reg" id="hd-opt"><thead><tr><th>Strumento</th><th>CPP ottimale</th><th>Fascia ± ' + BAND + '</th><th>Limiti di reattività</th><th>Calcolato su</th></tr></thead><tbody>';
     if (x) h += optRow(nm + ' (pressione), più finestre', x, 'nessun CPP con ' + nm + ' ≤ ' + nf(LIMIX, 1), x.mw ? x.mw.n + ' curve su ' + x.mw.tot + ', fino a ' + xlab(x.mw.m) : '');
@@ -810,6 +858,7 @@
     h += '</tbody></table></div>';
     if (a) h += '<p class="cx-verdict ' + (a.ok ? 'ok' : 'warn') + '" id="hd-agree">' + (a.ok ? 'Concordanti: i due ottimi distano ' + a.d + ' mmHg e le fasce si sovrappongono.' : 'Discordanti: i due ottimi distano ' + a.d + ' mmHg e le fasce non si sovrappongono. Misurano reattività diverse e non c\'è una regola di letteratura per scegliere: guarda quale curva è meglio definita e il quadro clinico.') + '</p>';
     else if (!c) h += '<p class="small">Con l\'EtCO2 comparirebbe anche la curva del CO2Rx.</p>';
+    h += perWinHtml(r, x);
     h += '<p class="small"><b>Fascia ± 5 mmHg:</b> la banda attorno al valore ottimale usata nello studio COGiTATE con il PRx. <b>Limiti di reattività:</b> i CPP a cui la curva, partendo dall\'ottimo, passa la soglia (metodo descritto per il PRx con soglia 0,3' + (r.ix === 'lax' ? ', qui applicato al LAx' : '') + '; per il CO2Rx soglia 0,25). «≤» o «≥»: la soglia non viene raggiunta entro il CPP osservato.' +
       (r.ix === 'prx' && x ? ' <b>CPPopt da PRx a più finestre:</b> media dei minimi delle curve accettate su ' + PRXWIN.length + ' finestre fino a 8 ore, pesata per quanto la parabola spiega i dati, calcolata ogni minuto e lisciata sulle ultime 2 ore (algoritmo di Cambridge); compare dopo almeno 4 ore di dati validi. Nel grafico le curve sottili sono le singole finestre, quella spessa la loro media; punti e linea tratteggiata sono la sola finestra di 4 ore.' : '') +
       (r.ix === 'lax' && x ? ' <b>CPPopt da LAx:</b> media dei minimi di tutte le curve accettate (LAx a ' + LAXT.join(', ') + ' minuti, finestre di ' + CPPH.join(', ') + ' ore), con più peso a quelle in cui la parabola spiega meglio i dati e il LAx sul fondo è più basso; compare solo se supera i criteri almeno un terzo delle curve; nel grafico le curve sottili sono le singole finestre, quella spessa la loro media.' : '') +
@@ -1262,7 +1311,7 @@
   BT.hd = { render: render, parseText: parseText, guess: guess, buildFile: buildFile, analyze: analyze, summarize: summarize, pearson: pearson, movcorr: movcorr, doseBlocks: doseBlocks, cppoptAt: cppoptAt, prxCalc: prxCalc,
     verdictCx: verdictCx, verdictPx: verdictPx, verdictLx: verdictLx, demo: demo, state: st, TH: TH, TH2: TH2, run: run, ROIS: ROIS,
     tilDays: tilDays, daySummary: daySummary, save: save, setView: setView, setMoment: setMoment, optAt: optAt, THRS: THRS, cppoptMW: cppoptMW, cppoptPRxMW: cppoptPRxMW, PRXWIN: PRXWIN, win4Curve: win4Curve, binFit: binFit, composite: composite, limitsOf: limitsOf, co2Curve: co2Curve, idxCurve: idxCurve, agree: agree, fisher: fisher, median5: median5, LAXT: LAXT, CPPH: CPPH,
-    decodeBuf: decodeBuf, isM3: isM3, parseM3: parseM3, pickM3: pickM3, localMin: localMin, filtSig: filtSig, estimateLag: estimateLag, loadFiles: loadFiles, go: go, FILT: FILT };
+    decodeBuf: decodeBuf, isM3: isM3, parseM3: parseM3, pickM3: pickM3, localMin: localMin, filtSig: filtSig, estimateLag: estimateLag, loadFiles: loadFiles, go: go, FILT: FILT, lastHour: lastHour, perWin: perWin };
   BT.hooks = BT.hooks || {};
   var prev = BT.hooks.cruscotto;
   BT.hooks.cruscotto = function () { if (prev) prev(); render(); };

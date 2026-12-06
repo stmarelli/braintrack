@@ -375,6 +375,11 @@ table.reg{width:100%;border-collapse:collapse;font-size:13.5px}
 table.reg th{text-align:left;font:600 11.5px var(--f-body);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--line)}
 table.reg td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink-2)}
 table.reg td.act{white-space:nowrap}
+@media (max-width:640px){   /* elenchi del reparto su telefono: restano codice, patologia e azioni, in colonna */
+  table.wd-t th:nth-child(n+3):not(:last-child),table.wd-t td:nth-child(n+3):not(:last-child){display:none}
+  table.wd-t td.act{white-space:normal}
+  table.wd-t td.act button.lnk{display:block;padding:6px 0;text-align:left}
+}
 .lnk-btn,button.lnk{background:none;border:0;color:var(--accent-text);cursor:pointer;font:500 13px var(--f-body);padding:2px 6px}
 button.lnk.del{color:var(--crit-text)}
 @media (max-width:520px){.tgrid{grid-template-columns:minmax(0,1fr)}}

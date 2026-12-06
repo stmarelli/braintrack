@@ -139,7 +139,7 @@
   function removeLocal(id) { delete state.cases[id]; delete meta().dirty[id]; if (state.current === id || !state.cases[state.current]) state.current = Object.keys(state.cases)[0] || null; drops.forEach(function (f) { f(id); }); return save(); }
   /* richiesta di cancellazione da propagare agli altri dispositivi tramite l'archivio online */
   function markGone(uid, id) { if (uid) meta().gone.push({ uid: uid, id: id, ts: Date.now() }); }
-  function deleteCase(id) { var c = state.cases[id]; if (c && !c.sample) markGone(c.uid, id); removeLocal(id); state.current = Object.keys(state.cases)[0] || null; changed(null); }
+  function deleteCase(id) { var c = state.cases[id]; if (c && !c.sample) markGone(c.uid, id); removeLocal(id); changed(null); }
   function renameCase(from, to) {
     var c = state.cases[from]; if (!c || !ID_RE.test(to) || state.cases[to]) return false;
     delete state.cases[from]; delete meta().dirty[from]; c.id = to; c.idts = Date.now(); state.cases[to] = c; if (state.current === from) state.current = to;
