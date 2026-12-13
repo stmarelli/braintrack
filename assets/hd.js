@@ -326,7 +326,7 @@
     if (pts.length < 4) { r.why = 'variazione di CPP insufficiente (servono almeno 4 classi da 5 mmHg)'; return r; }
     if (pts.reduce(function (s, p) { return s + p.n; }, 0) < 0.5 * nv) { r.why = 'meno di metà dei dati cade in classi di CPP utilizzabili'; return r; }
     var f = fitParabola(pts.map(function (p) { return p.x; }), pts.map(function (p) { return p.y; }), pts.map(function (p) { return p.n; }));
-    if (!f || !(o.up ? f.a > 1e-5 : f.a < -1e-5)) { r.why = o.up ? 'la curva non ha forma a U' : 'la curva non ha un massimo'; return r; }
+    if (!f || !(o.up ? f.a > 1e-5 : f.a < -1e-5)) { r.why = o.up ? 'la curva non ha forma a U' : 'la curva non ha un massimo: il CO2Rx non è più alto a CPP intermedi che ai due estremi (andamento piatto, sempre in crescita o in calo, oppure a conca)'; return r; }
     var v = f.mx - f.b / (2 * f.a), x0 = pts[0].x, x1 = pts[pts.length - 1].x;
     if (v < x0 || v > x1) { r.why = 'l\'ottimo cade fuori dall\'intervallo di CPP osservato'; return r; }
     var top = par(f, v), far = o.up ? Math.max(par(f, x0), par(f, x1)) : Math.min(par(f, x0), par(f, x1));

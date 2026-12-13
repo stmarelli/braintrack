@@ -341,7 +341,7 @@ function updBolus(){
 ['b-dv','b-p0','b-pp'].forEach(function(id){$('#'+id).addEventListener('input',updBolus);});
 $('#b-show').addEventListener('click',function(){
   const pvi=updBolus(); if(pvi===null)return;
-  $('#pvi').value=clamp(Math.round(pvi),5,50); $('#p0').value=clamp(Math.round(+$('#b-p0').value),4,30); updPV();
+  $('#pvi').value=clamp(Math.round(pvi),2,50); $('#p0').value=clamp(Math.round(+$('#b-p0').value),4,30); updPV();
 });
 
 /* ---------- schede ---------- */

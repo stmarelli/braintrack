@@ -328,6 +328,12 @@
     document.getElementById('b-pp').value = '14'; document.getElementById('b-pp').dispatchEvent(new Event('input')); document.getElementById('pv-h').value = '09:20'; document.getElementById('pv-save').click();
     var pve = S.cur().entries.filter(function (e) { return e.k === 'pvi'; });
     ok(pve.length === 2 && Math.abs(pve[0].v.pvi - 27.6) < 0.2 && pve[0].v.dv === 2 && document.querySelectorAll('#pv-list tbody tr').length === 2 && /media/.test(document.getElementById('pv-list').textContent) && !/protocollo/i.test(document.getElementById('tab-pvindex').textContent), 'PV index: bolo di 2 mL salvato due volte (PVI ' + (pve[0] && pve[0].v.pvi) + '), elenco con media e dispersione per giornata');
+    // PV index basso: il cursore scende fino a 2 mL e il bolo molto «rigido» arriva a 2 mL sulla curva
+    document.getElementById('b-dv').value = '1'; document.getElementById('b-p0').value = '10'; document.getElementById('b-pp').value = '60'; document.getElementById('b-dv').dispatchEvent(new Event('input'));
+    document.getElementById('b-show').click();
+    var pvs = document.getElementById('pvi');
+    ok(pvs.min === '2' && pvs.value === '2' && document.getElementById('o-pvi').textContent === '2 mL' && /PV index 2 mL/.test(document.getElementById('pvchart').innerHTML) && /oltre 60/.test(document.getElementById('pvchart').textContent), 'PV index: il cursore parte da 2 mL e un bolo con PVI 1,3 mL si vede sulla curva come 2 mL (ICP oltre 60)');
+    document.getElementById('b-dv').value = '2'; document.getElementById('b-p0').value = '11'; document.getElementById('b-pp').value = '14'; document.getElementById('b-dv').dispatchEvent(new Event('input'));
     BT.showTab('trend', true); BT.trend.render();
     ok(!!document.querySelector('#tab-trend [data-pid="pvi"] .tp-c svg') && document.querySelectorAll('#tab-trend [data-pid="pvi"] circle, #tab-trend [data-pid="pvi"] path').length > 1, 'nei trend compare il pannello del PV index');
     // TIL
@@ -589,8 +595,61 @@
         BT.trend.render(); ok(!!document.querySelector('#tab-trend [data-pid="lax"]') && /LAx 0,41/.test(document.querySelector('#tab-trend').textContent || 'LAx 0,41'), 'nei trend compare il pannello del LAx');
       }
       st.files = []; st.res = null; st.sum = null; st.start = null; X.render();
-    }).then(monTests).then(cppTests);
+    }).then(monTests).then(cppTests).then(cartTests);
     function nfmt(x) { return isFinite(x) ? x.toFixed(2) : '–'; }
+  }
+
+  /* importazione dalla cartella clinica: file Excel inventato (tests/cartella-esempio.xlsx, creato da tests/crea_xlsx_prova.py), nello stesso formato di Margherita3 */
+  function cartTests() {
+    var K = BT.cartella, S = BT.store, TR = BT.til;
+    function at(list, k, t, side) { return list.filter(function (e) { return e.k === k && e.t === t && (!side || e.v.side === side); })[0]; }
+    function bits() { var m = 0; Array.prototype.slice.call(arguments).forEach(function (b) { m |= 1 << b; }); return m; }
+    ok(K.gcsM('Flessione anomala') === 3 && K.gcsM('Ritiro al dolore') === 4 && K.gcsM('Nessuna risposta') === 1 && K.rass('Sedazione profonda') === -4 && K.rass('Vigile e calmo') === 0 && K.rass('Molto agitato') === 3 && K.rass('-2 Lieve sedazione') === -2, 'testi di GCS motorio e RASS tradotti in numeri');
+    ok(K.hyper({ 'Prodotto': 'SODIO CLORURO 3% FL 250 ML', 'Principio attivo': 'SODIO CLORURO' }).pct === 3 && K.hyper({ 'Prodotto': 'RINGER LATTATO*1FL 500ML', 'Principio attivo': 'ACIDO LATTICO/SODIO IDROSSIDO/SODIO CLORURO' }) === null && K.hyper({ 'Prodotto': 'SODIO CLORURO 0,9% 500 ML' }) === null && K.hyper({ 'Principio attivo': 'SODIO CLORURO', 'Prescrizione testuale': 'soluzione ipertonica' }).pct === null, 'soluzione ipertonica riconosciuta (3% o più), Ringer e fisiologica no');
+    ok(K.when(46000.5) === Math.floor((46000.5 - 25569) * 1440) && K.when('2031-05-10 06:00:00') === Date.UTC(2031, 4, 10, 6, 0) / 6e4 && K.when('10/05/2031 06:00') === K.when('2031-05-10 06:00') && K.when('boh') === null, 'date lette da numero seriale di Excel o da testo');
+    return fetch('tests/cartella-esempio.xlsx').then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      return K.readBook(buf);
+    }).then(function (bk) {
+      ok(bk['Sintesi ricoveri'].length === 2 && bk['Esami di laboratorio'].length === 38 && bk['Prescrizioni'].length === 11 && bk['Procedure'].length === 2 && K.when(bk['Sintesi ricoveri'][0]['Data ingresso reparto']) === Date.UTC(2031, 4, 10, 6, 0) / 6e4, 'xlsx letto nel browser (prefisso x:, percorsi assoluti, testi condivisi, date numeriche): 5 fogli');
+      var r = K.build(bk, 0, 'reparto'), g = function (d, hm) { return at(r.ents, 'ghost', S.mk(d, hm)); }, v1 = g(1, '08:00'), v2 = g(2, '08:00'), v3 = g(2, '12:00'), v4 = g(3, '10:30');
+      ok(r.d0 === 1 && r.d1 === 3 && r.how === 'reparto' && r.ents.length === 11 && r.counts.ghost === 7 && r.counts.gcs === 2 && r.counts.tcd === 2 && !r.counts.bis, 'ricovero 1: giornate G1–G3 e 11 misure (' + JSON.stringify(r.counts) + ')');
+      ok(v1 && v1.v.na === 140 && v1.v.glu === 120 && v1.v.hb === 12.1 && v1.v.pao2 === 95 && v1.v.paco2 === 38 && !g(1, '10:00'), 'emogasanalisi arteriosa → GHOST-CAP (Na, glicemia, Hb, PaO2, PaCO2); il venoso non entra');
+      ok(v1.v.na === 140 && v2 && v2.v.na === 150 && v2.v.glu === undefined && r.bad.some(function (b) { return /Glicemia/.test(b); }) && v3 && v3.v.na === 146 && v3.v.glu === 135, 'sodio e glicemia sierici in più; glicemia impossibile (1100) scartata, il resto resta; a pari minuto vale l\'emogas');
+      ok(v4 && v4.v.spo2 === 97 && v4.v.rass === -4 && at(r.ents, 'gcs', S.mk(3, '10:30')).v.e === 3 && at(r.ents, 'gcs', S.mk(3, '10:30')).v.v === 3 && at(r.ents, 'gcs', S.mk(3, '10:30')).v.m === 5 && at(r.ents, 'gcs', S.mk(3, '10:00')).v.npiR === 4.2 && at(r.ents, 'gcs', S.mk(3, '10:00')).v.npiL === 3.9, 'ultimi valori: SpO2, RASS (testo → −4), GCS E3 V3 M5 e NPi destra/sinistra');
+      var td = at(r.ents, 'tcd', S.mk(3, '10:00'), 'dx'), ts = at(r.ents, 'tcd', S.mk(3, '10:05'), 'sx');
+      ok(td && td.v.vs === 180 && td.v.vd === 80 && td.v.vm === 120 && td.v.vessel === 'ACM' && ts && ts.v.vm === 100 && ts.v.side === 'sx', 'Doppler ACM destra e sinistra con Vs, Vd, Vm');
+      ok(r.pre === 1 && r.unknown.indexOf('Frequenza cardiaca') >= 0 && r.weight === 80, 'valore prima dell\'ingresso scartato, parametro sconosciuto segnalato, peso letto dalle prescrizioni');
+      var t1 = r.til[0], t2 = r.til[1], t3 = r.til[2];
+      ok(r.til.length === 3 && t1.mask === bits(0, 1, 5, 8, 10) && t1.tilb === 3 && t1.tilr === 1 && /propofol 2 mg\/kg\/h/.test(t1.notes.join(' ')) && /noradrenalina 0,1 µg\/kg\/min/.test(t1.notes.join(' ')) && /1 bolo di liquidi/.test(t1.notes.join(' ')), 'TIL G1: posizione, sedazione, noradrenalina, ipertonica ≤ 0,3 g/kg, PaCO2 mediana 33 → ipocapnia moderata; fluid loading NON spuntato e giornata da ricontrollare');
+      ok(t2.mask === bits(0, 1, 7, 12) && t2.tilb === 3 && t2.tilr === 0, 'TIL G2: mannitolo 1,25 g/kg (≤ 2), ipertonica 0,375 g/kg (> 0,3), nessun segnale');
+      ok(t3.mask === bits(0, 1, 7, 9, 15, 18) && t3.tilb === 4 && t3.tilr === 2 && !(t1.mask & (1 << 18)) && !(t2.mask & (1 << 18)), 'TIL G3: infusione senza fine (fentanil), mannitolo in ml (anche alla concentrazione massima resta dubbio sopra 2 g/kg) → dose da verificare, DVE 150 mL, PaCO2 28, craniectomia solo dal giorno della procedura (il posizionamento della DVE non vale)');
+      var bk2 = JSON.parse(JSON.stringify(bk)); bk2['Prescrizioni'].filter(function (x) { return x['Dose- UdM'] === 'ml' && x['Principio attivo'] === 'MANNITOLO'; })[0]['Dose'] = 100; bk2['Esami di laboratorio'] = bk2['Esami di laboratorio'].filter(function (x) { return !(x['Codice esito'] === 'pCO2' && K.when(x['Data e ora']) === Date.UTC(2031, 4, 10, 20, 0) / 6e4); });
+      var r2 = K.build(bk2, 0, 'reparto');
+      ok(r2.til[2].tilr === 0 && r2.til[2].mask === bits(0, 1, 7, 9, 15, 18) && r2.til[0].mask === bits(0, 1, 5, 8) && /PaCO2 mediana 36/.test(r2.til[0].notes.join(' ')), 'mannitolo 100 mL: anche a 0,25 g/mL sono 25 g (0,3 g/kg), quindi nessun dubbio; PaCO2 mediana 36 non spunta l\'ipocapnia');
+      var rr = K.build(bk, 0, 'ospedale'), rp = K.build(bk, 0, 'primo'), rb = K.build(bk, 1, 'reparto');
+      ok(rr.how === 'reparto' && rr.ents.length === 11 && rp.how === 'primo' && rp.pre === 0 && rp.d1 === 4 && rb.ents.length === 3 && rb.d1 === 2 && rb.til.length === 1 && rb.weight === 70 && rb.til[0].mask === bits(0, 1), 'giornata 1 alternativa (se manca l\'ingresso in ospedale si usa quello in reparto), secondo ricovero del file; l\'ultima giornata con solo la mezzanotte non riceve un TIL');
+      // importazione vera e propria nel caso
+      ok(S.createCase('BT-CART', 'SAH').ok, 'caso di prova creato');
+      S.addEntry('til', S.mk(2, '12:00'), { tilb: 1, tilm: 1 });
+      var s = K.state; s.bk = bk; s.sel = 0; s.anchor = 'reparto'; s.res = r; s.err = s.msg = ''; K.render();
+      var host = document.getElementById('cart'), b1 = document.getElementById('cart-do'), b2 = document.getElementById('cart-til');
+      ok(/Margherita3/.test(host.textContent) && b1 && !b1.disabled && /Importa 11 misure/.test(b1.textContent) && b2 && /Salva il TIL di 2 giornate/.test(b2.textContent) && /già compilato/.test(host.textContent) && !/MARKER/.test(host.textContent), 'scheda di importazione: 11 misure e 2 giornate di TIL da salvare (G2 già compilato)');
+      b1.click();
+      var c = S.cur(), n1 = c.entries.length;
+      ok(n1 === 12 && document.getElementById('cart-do').disabled && /Aggiunte 11 misure/.test(host.textContent), 'misure importate nel caso (11 + il TIL già presente) e pulsante spento: nessun doppione');
+      ok(!/MARKER|2031/.test(JSON.stringify(c)) && c.entries.every(function (e) { return e.t.slice(0, 4) === '2000'; }), 'nel caso non resta nulla dell\'anagrafica né date di calendario (solo giornata e ora)');
+      document.getElementById('cart-til').click();
+      var til = c.entries.filter(function (e) { return e.k === 'til'; });
+      ok(til.length === 3 && til.filter(function (e) { return e.v.tilr; }).length === 2 && til.filter(function (e) { return S.dayOf(e.t) === 2; })[0].v.tilb === 1 && document.getElementById('cart-til').disabled, 'TIL salvato per G1 e G3 (G2 non toccato), due giornate segnate da ricontrollare');
+      BT.showTab('til', true); TR.render();
+      ok(document.querySelectorAll('#til-list .pill.warn').length === 2, 'scheda TIL: due giornate con «da ricontrollare»');
+      document.querySelector('#til-list [data-tiledit="1"]').click();
+      ok(/Giornata da ricontrollare/.test(document.getElementById('til-form').textContent) && /Fluid loading/.test(document.getElementById('til-form').querySelector('.note').textContent), 'aprendo G1 il modulo spiega perché ricontrollare (fluid loading)');
+      document.querySelector('#til-form [data-bit="4"]').click(); document.getElementById('til-save').click();
+      var g1 = S.cur().entries.filter(function (e) { return e.k === 'til' && S.dayOf(e.t) === 1; })[0];
+      ok(g1 && g1.v.tilr === undefined && (g1.v.tilm & (1 << 4)) && document.querySelectorAll('#til-list .pill.warn').length === 1, 'salvando la giornata dopo il controllo il segnale si toglie (fluid loading spuntato dall\'utente)');
+      S.removeLocal('BT-CART'); s.bk = null; s.res = null; s.msg = ''; K.render();
+    });
   }
 
   /* ICP del monitor delle centraline: senza il Codman è l'ICP dei grafici, con il Codman serve solo ad allineare; accoppiamento prudente. Dati sintetici */

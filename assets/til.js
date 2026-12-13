@@ -30,6 +30,9 @@
     { l: 4, t: 'Craniectomia decompressiva', note: 'se eseguita come ultima risorsa per l\'ipertensione refrattaria, vale dal giorno dell\'intervento e in tutti i giorni successivi', dc: true }
   ];
   var DC = ITEMS.length - 1;
+  /* motivi per cui una giornata è «da ricontrollare» (bit di tilr, salvati come numero: niente testo libero) */
+  var TILR = { 1: 'Nel file ci sono boli di liquidi: se erano carico idrico per sostenere la CPP, spunta «Fluid loading».', 2: 'Dose di mannitolo o di soluzione ipertonica da verificare (nel file mancano la concentrazione o il peso).' };
+  function rWhy(m) { return Object.keys(TILR).filter(function (b) { return m & b; }).map(function (b) { return TILR[b]; }); }
   function tilb(mask) { var m = 0; ITEMS.forEach(function (it, i) { if (mask & (1 << i) && it.l > m) m = it.l; }); return m; }
   function entries() { var c = S.cur(); return c ? c.entries.filter(function (e) { return e.k === 'til'; }).sort(function (a, b) { return S.dayOf(a.t) - S.dayOf(b.t); }) : []; }
   function lastDay() { var c = S.cur(); return c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1; }
@@ -44,7 +47,8 @@
     if (!S.cur()) return '<h3>TIL giornaliero</h3><p class="small">Crea o scegli un caso (scheda Mappa) per registrare il TIL.</p>';
     if (cur.day === null) loadDay(lastDay());
     var e = dayEntry(cur.day), b = tilb(cur.mask), h = '<h3>TIL Basic del giorno ' + BT.evBtn('til') + '</h3><div class="f-top"><label class="f-lab">Giornata di ricovero<input type="number" id="til-d" min="1" max="99" step="1" value="' + cur.day + '"></label></div>' +
-      '<p class="small">Spunta le terapie anti-ICP somministrate in quella giornata: il TIL Basic è il livello più alto raggiunto (0 se non ce n\'è nessuna).' + (e ? ' Per questa giornata c\'è già un valore: salvando lo sostituisci.' : '') + '</p>';
+      '<p class="small">Spunta le terapie anti-ICP somministrate in quella giornata: il TIL Basic è il livello più alto raggiunto (0 se non ce n\'è nessuna).' + (e ? ' Per questa giornata c\'è già un valore: salvando lo sostituisci.' : '') + '</p>' +
+      (e && e.v.tilr ? '<p class="note"><b>Giornata da ricontrollare.</b> ' + rWhy(e.v.tilr).map(esc).join(' ') + ' Quando hai verificato, salva la giornata: il segnale si toglie.</p>' : '');
     [1, 2, 3, 4].forEach(function (l) {
       h += '<div class="til-lv til-l' + l + '"><h4>' + LV[l] + '</h4>' + ITEMS.map(function (it, i) { return it.l !== l ? '' : '<label class="sc-c"><input type="checkbox" data-bit="' + i + '"' + ((cur.mask & (1 << i)) ? ' checked' : '') + '><span><b>' + esc(it.t) + '</b>' + (it.note ? '<em>' + esc(it.note) + '</em>' : '') + '</span></label>'; }).join('') + '</div>';
     });
@@ -59,7 +63,7 @@
     var first7 = es.filter(function (e) { return S.dayOf(e.t) <= 7; }).map(function (e) { return e.v.tilb; });
     return '<h3>TIL registrato (' + es.length + ' giorni) ' + BT.evBtn('til') + '</h3><div class="til-chart" id="til-chart-p"></div>' +
       '<div class="reg-w"><table class="reg"><thead><tr><th>Giornata</th><th>TIL Basic</th><th>Terapie spuntate</th><th></th></tr></thead><tbody>' +
-      es.slice().reverse().map(function (e) { var its = ITEMS.filter(function (it, i) { return e.v.tilm & (1 << i); }); return '<tr><td class="mono">G' + S.dayOf(e.t) + '</td><td class="mono"><b>' + e.v.tilb + '</b></td><td class="small">' + (its.length ? its.map(function (it) { return esc(it.t.split(' (')[0].split(':')[0]); }).join(' · ') : 'nessuna') + '</td><td class="act"><button class="lnk" data-tiledit="' + S.dayOf(e.t) + '">Modifica</button><button class="lnk del" data-tildel="' + e.id + '">Elimina</button></td></tr>'; }).join('') + '</tbody></table></div>' +
+      es.slice().reverse().map(function (e) { var its = ITEMS.filter(function (it, i) { return e.v.tilm & (1 << i); }); return '<tr><td class="mono">G' + S.dayOf(e.t) + '</td><td class="mono"><b>' + e.v.tilb + '</b></td><td class="small">' + (its.length ? its.map(function (it) { return esc(it.t.split(' (')[0].split(':')[0]); }).join(' · ') : 'nessuna') + (e.v.tilr ? ' <span class="pill warn">da ricontrollare</span>' : '') + '</td><td class="act"><button class="lnk" data-tiledit="' + S.dayOf(e.t) + '">Modifica</button><button class="lnk del" data-tildel="' + e.id + '">Elimina</button></td></tr>'; }).join('') + '</tbody></table></div>' +
       '<p class="small">' + (first7.length ? 'TIL Basic mediano dei giorni 1–7: <b>' + nf(median(first7), 1) + '</b>. ' : '') + 'Nello studio CENTER-TBI il TIL Basic giornaliero o mediano è un sostituto accettabile del TIL a 38 punti quando la valutazione completa non è fattibile; le soglie per l\'ipertensione refrattaria (TIL mediano ≥ 7,5, TIL massimo ≥ 14) valgono per il TIL a 38 punti, non per il Basic.</p>';
   }
   function renderPage() {
@@ -123,10 +127,10 @@
     if (!c) return h + '<p class="small">Crea o scegli un caso per vedere il confronto.</p>';
     if (c.entries.some(function (e) { return e.k === 'hd' && e.v.dur > 1500; })) h += '<p class="note">Questo caso contiene una sintesi di più giorni salvata con una versione precedente: non è usata qui, perché assegnerebbe tutto alla prima giornata. Ricarica i file nel monitoraggio ad alta densità e salva di nuovo per averle giorno per giorno.</p>';
     if (!es.length && !Object.keys(ic).length) return h + '<p class="small">Nessun dato ancora: registra il TIL di ogni giornata nella scheda TIL e salva le sintesi dell\'ICP dal monitoraggio ad alta densità.</p><div class="f-act"><button class="btn primary" data-tab="til">Apri la scheda TIL</button></div>';
-    var days = {}; es.forEach(function (e) { days[S.dayOf(e.t)] = e.v.tilb; }); Object.keys(ic).forEach(function (d) { if (!(d in days)) days[d] = null; });
+    var days = {}, flag = {}; es.forEach(function (e) { days[S.dayOf(e.t)] = e.v.tilb; flag[S.dayOf(e.t)] = e.v.tilr; }); Object.keys(ic).forEach(function (d) { if (!(d in days)) days[d] = null; });
     var ds = Object.keys(days).map(Number).sort(function (a, b) { return a - b; });
     h += '<div class="cx-charts"><div id="til-chart-c"></div></div><div class="reg-w"><table class="reg"><thead><tr><th>Giornata</th><th>TIL Basic</th><th>ICP medio</th><th>ICP sopra soglia</th><th>Dose</th></tr></thead><tbody>' +
-      ds.map(function (d) { var o = ic[d], b = days[d]; return '<tr><td class="mono">G' + d + '</td><td class="mono">' + (b === null ? '<span class="small">non registrato</span>' : '<b>' + b + '</b>') + '</td><td class="mono">' + (o ? nf(o.mean, 1) : '–') + (o && !o.hd ? ' <span class="small">(puntuale)</span>' : '') + '</td><td class="mono">' + (o && o.pctv !== null ? nf(o.pctv, 0) + '% <span class="small">(> ' + o.thr + ')</span>' : '–') + '</td><td class="mono">' + (o && o.hd ? nf(o.dose, 1) + ' mmHg·h' : '–') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      ds.map(function (d) { var o = ic[d], b = days[d]; return '<tr><td class="mono">G' + d + '</td><td class="mono">' + (b === null ? '<span class="small">non registrato</span>' : '<b>' + b + '</b>' + (flag[d] ? ' <span class="pill warn">da ricontrollare</span>' : '')) + '</td><td class="mono">' + (o ? nf(o.mean, 1) : '–') + (o && !o.hd ? ' <span class="small">(puntuale)</span>' : '') + '</td><td class="mono">' + (o && o.pctv !== null ? nf(o.pctv, 0) + '% <span class="small">(> ' + o.thr + ')</span>' : '–') + '</td><td class="mono">' + (o && o.hd ? nf(o.dose, 1) + ' mmHg·h' : '–') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
       '<p class="small">Il TIL Basic è un riassunto in 5 livelli: copre solo una parte dell\'informazione del TIL a 38 punti e ha un effetto tetto. Per i giorni senza TIL registrato l\'ICP va letto con cautela.</p>';
     return h;
   }
@@ -138,5 +142,5 @@
   var pc = BT.hooks.cruscotto, pt = BT.hooks.til;
   BT.hooks.cruscotto = function () { if (pc) pc(); renderCard(); };
   BT.hooks.til = function () { if (pt) pt(); cur.day = null; renderPage(); };
-  BT.til = { ITEMS: ITEMS, LV: LV, COL: COL, dayEntry: dayEntry, tilb: tilb, render: render, icpByDay: icpByDay, state: cur };
+  BT.til = { TILR: TILR, rWhy: rWhy, ITEMS: ITEMS, LV: LV, COL: COL, dayEntry: dayEntry, tilb: tilb, render: render, icpByDay: icpByDay, state: cur };
 })();
