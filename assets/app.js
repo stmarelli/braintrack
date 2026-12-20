@@ -159,7 +159,8 @@ function renderLit(){
     Object.keys(BT.EV).forEach(function(k){
       const bl=BT.EV[k].filter(function(b){return !q||(b.t+' '+BT.EVNAMES[k]+' '+b.r.map(function(r){return REFS[r].cit;}).join(' ')).toLowerCase().indexOf(q)>=0;});
       if(!bl.length)return;
-      out+=`<section class="card litn"><div class="lh"><div><p class="eyebrow">Parametri del Trend</p><h3>${BT.EVNAMES[k]}</h3></div><button class="chip" data-tab="trend">Vai ai trend</button></div>${bl.map(blockHtml).join('')}</section>`;
+      const eg=k.indexOf('eeg_')===0;
+      out+=`<section class="card litn"><div class="lh"><div><p class="eyebrow">${eg?'EEG dal BIS':'Parametri del Trend'}</p><h3>${BT.EVNAMES[k]}</h3></div><button class="chip" data-tab="${eg?'eeg':'trend'}">${eg?'Vai all\'EEG':'Vai ai trend'}</button></div>${bl.map(blockHtml).join('')}</section>`;
     });
   }
   $('#lit-list').innerHTML=out||'<p class="small">Nessun risultato per questa ricerca.</p>';
@@ -345,7 +346,7 @@ $('#b-show').addEventListener('click',function(){
 });
 
 /* ---------- schede ---------- */
-const TABS=['reparto','mappa','ammissione','trend','cruscotto','pvindex','onda','til','letteratura','archivio'];
+const TABS=['reparto','mappa','ammissione','trend','cruscotto','pvindex','onda','eeg','til','letteratura','archivio'];
 function showTab(name,keepHash){
   if(TABS.indexOf(name)<0)name='reparto';
   TABS.forEach(function(t){const p=$('#tab-'+t);if(p)p.hidden=t!==name;});

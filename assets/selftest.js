@@ -539,8 +539,8 @@
     S.deleteCase('BT-V6'); S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 5. letteratura su ogni elemento
     ok(BT.NODES.every(function (n) { return !!BT.ui.litHtml(n.id); }) && Object.keys(BT.EV).every(function (k) { return BT.blocksFor(k).length; }), 'ogni elemento della mappa e ogni parametro hanno letteratura');
-    ['trend', 'ammissione', 'cruscotto', 'pvindex', 'onda', 'til'].forEach(function (tb) {
-      BT.showTab(tb, true); if (tb === 'onda') document.getElementById('wv-demo').click();   // i pulsanti della scheda compaiono con i risultati
+    ['trend', 'ammissione', 'cruscotto', 'pvindex', 'onda', 'eeg', 'til'].forEach(function (tb) {
+      BT.showTab(tb, true); if (tb === 'onda') document.getElementById('wv-demo').click(); if (tb === 'eeg') document.getElementById('eg-demo').click();   // i pulsanti della scheda compaiono con i risultati
       var btns = document.querySelectorAll('#tab-' + tb + ' [data-ev]'), empty = [];
       btns.forEach(function (b) { if (!BT.blocksFor(b.dataset.ev).length) empty.push(b.dataset.ev); });
       ok(btns.length > 0 && !empty.length, 'scheda ' + tb + ': ' + btns.length + ' pulsanti «i»' + (empty.length ? ', vuoti: ' + empty.join(',') : ''));
@@ -549,7 +549,7 @@
     BT.openEv('prx'); ok(!document.getElementById('evdrawer').hidden && document.querySelectorAll('#ev-body .lb').length >= 3, 'pannello laterale della letteratura');
     // 6. cifratura
     var plain = { a: 1, glu: 142 };
-    m3Tests().then(function () { return BT.sync._crypto.setKey('una passphrase lunga', btoa('0123456789abcdef')); }).then(function () { return BT.sync._crypto.encrypt(plain); }).then(function (blob) {
+    m3Tests().then(eegTests).then(function () { return BT.sync._crypto.setKey('una passphrase lunga', btoa('0123456789abcdef')); }).then(function () { return BT.sync._crypto.encrypt(plain); }).then(function (blob) {
       ok(blob.ct && blob.ct.indexOf('glu') < 0 && !!blob.iv, 'cifratura AES-GCM: il testo cifrato non contiene i dati');
       return BT.sync._crypto.decrypt(blob);
     }).then(function (back) {
@@ -758,6 +758,84 @@
     var nz = 0, nt = 0; for (q = 1; q <= 4; q++) { var rz = X.analyze(noise10(q)); nz += rz.cppopt.filter(isFinite).length; nt += rz.n; }
     ok(nz / nt < 0.35, 'rumore puro a 10 secondi: il CPPopt dal PRx compare solo nel ' + (100 * nz / nt).toFixed(0) + '% del tempo');
     S.deleteCase('BT-CPP'); st.files = []; st.res = null; st.sum = null; st.start = null; X.render();
+  }
+
+  /* EEG dal BIS: lettori dei file, scala del grezzo, spettro, maschere, storico e caricamento completo (dati sintetici) */
+  function eegTests() {
+    var E = BT.eeg, S = BT.store, i;
+    var re = new Float64Array(512), im = new Float64Array(512); for (i = 0; i < 512; i++) re[i] = Math.sin(2 * Math.PI * 10 * i / 128);
+    E.fft(re, im); var pk = 0; for (i = 1; i < 256; i++) if (re[i] * re[i] + im[i] * im[i] > re[pk] * re[pk] + im[pk] * im[pk]) pk = i;
+    ok(pk === 40, 'FFT: un seno a 10 Hz (128 Hz, 512 punti) ha il picco nel canale 40');
+    var demo = E.demoFiles(), hdr = E.parseHeader(demo.hdr);
+    ok(hdr && hdr.nch === 4 && hdr.fs === 128 && Math.abs(hdr.gain[0] - 0.05) < 1e-6 && hdr.off[3] === -3000 && E.parseHeader(new ArrayBuffer(2048)) === null && E.parseHeader(new ArrayBuffer(10)) === null, 'intestazione .h_a: canali, frequenza, guadagno e zero; intestazioni non valide rifiutate');
+    function sine(sec, f, amp, nch, mod) {
+      var d = new Int16Array(sec * 128 * nch); for (var k = 0; k < sec * 128; k++) for (var c = 0; c < nch; c++) { var v = amp * Math.sin(2 * Math.PI * f * k / 128); if (mod) v = mod(v, k, c); d[k * nch + c] = Math.round(v / 0.05 - 3000); }
+      return { kind: 'live', step: 1, t0: 0, time: new Float64Array(0), eeg: E.makeEeg(d.buffer, { nch: nch, fs: 128, gain: [0.05, 0.05, 0.05, 0.05], off: [-3000, -3000, -3000, -3000] }, 'r4a') };
+    }
+    var r1 = sine(20, 10, 50, 2);
+    var d1 = E.dsaSync(r1, 0), mid = 3, top = 0, tot = 0; for (i = 0; i < d1.nb; i++) { tot += d1.pow[mid * d1.nb + i] * d1.df; if (d1.pow[mid * d1.nb + i] > d1.pow[mid * d1.nb + top]) top = i; }
+    var q1 = E.describe(d1, 0, 20);
+    ok(d1.ncol === 7 && d1.df === 0.25 && Math.abs(top * d1.df - 10) <= 1 && q1.band[2] > 95 && d1.rej === 0, 'multitaper (tratti di 3 s): un seno a 10 Hz sta a 10 Hz, potenza in alfa ' + q1.band[2].toFixed(0) + '%, niente scartato');
+    ok(Math.abs(tot - 1250) < 60, 'scala e potenza totale = varianza del segnale (' + tot.toFixed(0) + ' µV² per un seno di 50 µV)');
+    ok(Math.abs(q1.peak - 10) <= 1 && /alfa o fusi/.test(E.headline(q1, 0)) && /soppressione/.test(E.headline(q1, 30)), 'titolo: picco alfa riconosciuto; con SR alto prevale la soppressione');
+    var q0 = E.describe(E.dsaSync(sine(20, 10, 1.5, 2), 0), 0, 20);
+    ok(q0.low && q0.peak === null && /voltaggio molto basso/.test(E.headline(q0, NaN)), 'sotto 2 µV efficaci: nessuna banda interpretata');
+    var seed = 5, noisy = sine(60, 2, 30, 2, function (v) { seed = (seed * 16807) % 2147483647; return v + (seed / 2147483647 - 0.5) * 6; }), qd = E.describe(E.dsaSync(noisy, 0), 0, 60);
+    ok(qd.band[0] > 90 && qd.peak === null && /senza picco/.test(E.headline(qd, NaN)), 'titolo: sole onde lente, senza picco alfa o fusi');
+    var r2 = sine(20, 10, 30, 2, function (v, k, c) { return c === 1 ? 0 : (k === 1280 ? 600 : v); }), d2 = E.dsaSync(r2, 0), d3 = E.dsaSync(r2, 1);
+    ok(d2.rej > 0 && d2.rej < 40 && d3.rej === 100 && E.describe(d3, 0, 20).n === 0, 'tratti con artefatto scartati (' + d2.rej.toFixed(0) + '%) e canale piatto lasciato vuoto');
+    var two = E.describe(E.dsaSync(sine(20, 3, 20, 2, function (v, k) { return v + 10 * Math.sin(2 * Math.PI * 16 * k / 128); }), 0), 0, 20);
+    ok(Math.abs(two.band[0] - 80) < 4 && Math.abs(two.band[3] - 20) < 4, 'bande: 80% delta e 20% beta come nel segnale (' + two.band[0].toFixed(0) + ' e ' + two.band[3].toFixed(0) + ')');
+
+    function w8(a) { return a.map(function (x) { return String(x).padStart(8); }).join('|'); }
+    var nm = ['SR12', 'SEF08', 'MEDFRQ08', 'DB13U01', 'TOTPOW08', 'EMGLOW01', 'SQI10', 'ASYM09'];
+    var l0 = w8(['S_HDR3', 'VISTA', '3.50'].concat(nm.map(function (_, k) { return k ? '' : 'Ch 1'; }), nm.map(function (_, k) { return k ? '' : 'Ch 3'; }))), l1 = w8(['Time', 'PIC_ID', 'X'].concat(nm, nm));
+    var live = [l0, l1, w8(['01/02/2000 10:00:00', '1', '0', '0.0', '10.0', '2.0', '41.0', '60.0', '30.0', '90.0', '55.0', '1.0', '12.0', '3.0', '61.0', '58.0', '31.0', '100.0', '-3276.8']),
+      w8(['01/02/2000 10:00:01', '1', '0', '2.0', '-327.7', '2.0', '-3276.8', '60.0', '30.0', '20.0', '55.0', '1.0', '12.0', '3.0', '60.0', '58.0', '31.0', '100.0', '-3276.8'])].join('\r\n'), pl = E.parseLive(live);
+    ok(pl && pl.time.length === 2 && pl.time[1] === 1 && Math.abs(pl.L.bis[0] - 41) < 1e-4 && Math.abs(pl.R.bis[0] - 61) < 1e-4 && pl.L.sef[1] !== pl.L.sef[1] && pl.L.bis[1] !== pl.L.bis[1] && pl.L.ok[0] === 1 && pl.L.ok[1] === 0 && pl.R.ok[1] === 1 && pl.asymOk[0] === 1 && pl.asymOk[1] === 0, 'tendenze al secondo: Ch 1 a sinistra, Ch 3 a destra, sentinelle −3276,8 vuote, SQI sotto 50 escluso');
+    ok(E.parseLive('HISTORY\nTime\n') === null && E.parseLive('testo qualsiasi') === null, 'file di altro formato rifiutati');
+
+    var hn = ['AVGBIS', 'MINBIS', 'MAXBIS', 'AVGSQI', 'AVGEMG', 'AVGSR'];
+    var h0 = w8(['HISTORY', 'VISTA', '3.50', '', '', '', '', '', 'RIGHT']), h1 = w8(['Time', 'SENSOR'].concat(hn, hn, ['AVGASYM']));
+    function hrow(min, bis, bisR, sqiR) { return w8(['01/03/2000 ' + pad2(10 + Math.floor(min / 60)) + ':' + pad2(min % 60) + ':00', '1', bis, bis, bis, '90', '30', '0', bisR, bisR, bisR, sqiR, '30', '0', '255']); }
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    var rows = [h0, h1]; for (i = 0; i < 40; i++) rows.push(hrow(i, 40, i < 20 ? '255.0' : '60', i < 20 ? '0.0' : '80')); for (i = 90; i < 100; i++) rows.push(hrow(i, 45, 50, 80));
+    var hist = rows.join('\n'), h = E.parseHistory(hist), starts = E.parseStarts('BISx Start Case Date/Time: 01/03/2000 10:00:20\r\nCase_id:  ab\r\nBISx Start Case Date/Time: 01/03/2000 10:20:10\r\n'), sg = E.segments(h, starts);
+    ok(h && h.time.length === 50 && h.L.bis[0] === 40 && h.R.bis[0] !== h.R.bis[0] && h.R.bis[25] === 60 && h.asym[0] !== h.asym[0], 'storico: colonne sinistra e destra, 255 = assente');
+    ok(starts.length === 2 && sg.length === 3 && sg[0].b === 20 && sg[1].a === 20 && sg[2].a === 40, 'storico diviso agli avvii del registro e ai buchi di oltre 10 minuti (' + sg.length + ' registrazioni)');
+    var sr0 = E.segmentRec(h, sg[0]), sr1 = E.segmentRec(h, sg[1]);
+    ok(sr0.R === null && sr1.R && E.stats(sr1, sr1.L, 0, sr1.T).bis === 40 && E.stats(sr1, sr1.R, 0, sr1.T).bis === 60 && sr1.step === 60, 'lato senza segnale nascosto; mediane per lato');
+
+    S.createCase('BT-EEG', 'TBI'); BT.showTab('eeg', true); E.render();
+    function F(data, name) { return new File([data], name); }
+    return E.loadFiles([F(demo.spa, 'L1.spa'), F(demo.hdr, 'L1.h_a'), F(demo.raw, 'L1.r4a'), F(hist, 'H1.spa'), F('BISx Start Case Date/Time: 01/03/2000 10:20:10\n', 'H1.m_a'), F('x', 'note.txt')]).then(function () {
+      var st = E.state, rec = st.recs[0].rec, card = document.getElementById('eeg-card');
+      function title(a, b) { st.view = a === null ? null : { a: a, b: b }; E.render(); return document.getElementById('eg-title').textContent; }
+      ok(st.recs.length === 4 && st.recs[0].live && st.sel === 0 && /^EEG completo/.test(st.recs[0].label) && /^Storico/.test(st.recs[1].label), 'caricamento: registrazione con EEG per prima, poi le registrazioni dello storico (' + st.recs.length + ')');
+      ok(rec.dsa[0] && rec.dsa[0].ncol === 719 && !rec.dsa[1] && card.querySelectorAll('canvas.eg-dsa').length === 1 && card.querySelectorAll('#eg-trends svg').length === 7 && !card.querySelector('#eg-raw'), 'un solo canale: una densitometria e i numeri del monitor, senza tracciato grezzo');
+      var t1 = title(0, 590), t2 = title(600, 1200), t3 = title(1200, 1800);
+      ok(/canale 1/.test(t1) && /onde lente e delta con attività a 1[234]/.test(t1) && /soppressione/.test(t2) && /con attività/.test(t3), 'titolo sui tre blocchi simulati: ' + t1 + ' | ' + t2);
+      var s = E.stats(rec, rec.L, 600, 1200), s0 = E.stats(rec, rec.L, 0, 600);
+      ok(s.sr > 50 && s0.sr < 5, 'simulazione: soppressione alta nel secondo blocco (' + s.sr.toFixed(0) + '%) e assente nel primo');
+      ok(s0.valid > 95 && s0.valid < 100 && rec.dsa[0].rej > 0, 'artefatto: escluso dai numeri (' + s0.valid.toFixed(0) + '% valido) e dalla densitometria');
+      ok(Math.abs(E.tOfSample(rec, 12800) - 100) < 1e-9, 'tempo dell\'EEG allineato alle tendenze');
+      title(null); document.getElementById('eg-in').click(); var v1 = st.view && st.view.b - st.view.a;
+      document.getElementById('eg-all').click();
+      ok(Math.abs(v1 - 900) < 2 && st.view === null, 'ingrandimento e ritorno a tutta la registrazione');
+      return E.setChannel(2);
+    }).then(function () {
+      var st = E.state, rec = st.recs[0].rec, card = document.getElementById('eeg-card');
+      st.view = { a: 1200, b: 1800 }; E.render(); var tr = document.getElementById('eg-title').textContent; st.view = null;
+      ok(rec.dsa[2] && card.querySelectorAll('canvas.eg-dsa').length === 1 && /Destra · canale 3/.test(tr) && /senza picco/.test(tr), 'cambio di canale: a destra nel terzo blocco i fusi spariscono (' + tr + ')');
+      var sel = document.getElementById('eg-sel'); sel.value = '1'; sel.onchange();
+      ok(card.querySelectorAll('canvas.eg-dsa').length === 0 && /Non ci sono EEG grezzo/.test(card.textContent) && card.querySelectorAll('#eg-trends svg').length === 6, 'storico: nessuna densitometria e spiegazione a video');
+      ok(!JSON.stringify(S.state().cases['BT-EEG']).match(/bis|sef|eeg_/i) && S.state().cases['BT-EEG'].entries.length === 0, 'nulla viene salvato nel caso');
+      return E.loadFiles([F('x', 'a.txt')]);
+    }).then(function () {
+      ok(/Non trovo dati del BIS/.test(document.getElementById('eeg-card').textContent), 'file estranei: messaggio chiaro');
+      S.deleteCase('BT-EEG'); S.createCase('BT-EEG', 'TBI'); E.render();
+      ok(E.state.recs.length === 0, 'caso eliminato e ricreato con lo stesso codice: nessun dato EEG ereditato'); S.deleteCase('BT-EEG');
+    });
   }
 
   var mock = (location.search.match(/[?&]mock=([^&]+)/) || [])[1];

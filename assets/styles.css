@@ -564,3 +564,16 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .cf .f-act{gap:8px}.cf p{margin-bottom:8px}
 .wd-ex-act{flex-direction:column;align-items:stretch}
 
+
+/* EEG dal BIS */
+.eg-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:12px 0 6px}
+.eg-h{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:10px 0 6px}
+.eg-h h4{margin:0}
+.eg-charts{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair;margin-top:8px}
+.eg-charts canvas{display:block;width:100%}
+.eg-charts svg{display:block;width:100%;height:auto}
+.eg-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.eg-title{font:600 16px/1.35 var(--f-head);margin:6px 0 2px}
+.eg-how{margin-top:8px}.eg-how summary{cursor:pointer;font-size:13.5px;color:var(--ink-2)}.eg-how ul{margin:6px 0;padding-left:18px}.eg-how li{margin:3px 0;max-width:90ch}
+.eg-sel{position:absolute;top:0;bottom:0;background:var(--accent);opacity:.18;pointer-events:none}
+.eg-key::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--k);margin:0 5px 3px 8px}

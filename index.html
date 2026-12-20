@@ -23,7 +23,7 @@
   <header class="top">
     <div class="brand">
       <img class="logo" src="assets/logo.png" alt="BrainTrack" width="56" height="56">
-      <div><b>Brain<i>Track</i></b><span>versione 0.16 · 13/12/2026</span></div>
+      <div><b>Brain<i>Track</i></b><span>versione 0.17 · 20/12/2026</span></div>
     </div>
     <button type="button" class="case-chip empty" id="case-chip"></button>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Sezioni">
@@ -34,6 +34,7 @@
       <button class="tab" role="tab" data-tab="cruscotto" aria-selected="false">Cruscotto</button>
       <button class="tab" role="tab" data-tab="pvindex" aria-selected="false">PV index</button>
       <button class="tab" role="tab" data-tab="onda" aria-selected="false">Onda ICP</button>
+      <button class="tab" role="tab" data-tab="eeg" aria-selected="false">EEG (BIS)</button>
       <button class="tab" role="tab" data-tab="til" aria-selected="false">TIL</button>
       <button class="tab" role="tab" data-tab="letteratura" aria-selected="false">Letteratura</button>
       <button class="tab" role="tab" data-tab="archivio" aria-selected="false">Archivio</button>
@@ -218,6 +219,16 @@
     <div class="card" id="wave-card"></div>
   </section>
 
+  <!-- EEG DAL BIS -->
+  <section class="panel" id="tab-eeg" role="tabpanel" hidden>
+    <div class="intro">
+      <p class="eyebrow">Monitor BIS VISTA · EEG frontale</p>
+      <h1>EEG dal BIS</h1>
+      <p class="lead">Carica l'esportazione del monitor: l'app ricava dall'EEG grezzo la densitometria spettrale (DSA) e la mette sullo stesso asse del tempo di BIS, soppressione, SEF95, EMG e asimmetria, con il tracciato visibile in ogni momento. Non è un EEG diagnostico e non sostituisce il cEEG.</p>
+    </div>
+    <div class="card" id="eeg-card"></div>
+  </section>
+
   <!-- TIL -->
   <section class="panel" id="tab-til" role="tabpanel" hidden>
     <div class="intro">
@@ -279,6 +290,7 @@
 <script src="assets/til.js"></script>
 <script src="assets/cartella.js"></script>
 <script src="assets/wave.js"></script>
+<script src="assets/eeg.js"></script>
 <script src="assets/ward.js"></script>
 <script src="assets/main.js"></script>
 </body>

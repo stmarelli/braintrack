@@ -8,3 +8,15 @@ braintrack-*.csv
 
 # Immagine sorgente dell'icona (non pubblicata: le versioni ridimensionate sono nel repository)
 BrainTrack Neuro Monitoring Icon*.png
+# esportazioni del monitor BIS
+*.spa
+*.spb
+*.r2a
+*.r4a
+*.h_a
+*.m_a
+*.o_a
+*.t_a
+*.e_a
+*.f_a
+*.ara
