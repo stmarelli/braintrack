@@ -23,7 +23,7 @@
   <header class="top">
     <div class="brand">
       <img class="logo" src="assets/logo.png" alt="BrainTrack" width="56" height="56">
-      <div><b>Brain<i>Track</i></b><span>versione 0.17 · 21/12/2026</span></div>
+      <div><b>Brain<i>Track</i></b><span>versione 0.18 · 21/12/2026</span></div>
     </div>
     <button type="button" class="case-chip empty" id="case-chip"></button>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Sezioni">
@@ -31,6 +31,7 @@
       <button class="tab" role="tab" data-tab="mappa" aria-selected="false">Mappa</button>
       <button class="tab" role="tab" data-tab="ammissione" aria-selected="false">Ammissione</button>
       <button class="tab" role="tab" data-tab="trend" aria-selected="false">Trend</button>
+      <button class="tab" role="tab" data-tab="sintesi" aria-selected="false">Sintesi</button>
       <button class="tab" role="tab" data-tab="cruscotto" aria-selected="false">Cruscotto</button>
       <button class="tab" role="tab" data-tab="pvindex" aria-selected="false">PV index</button>
       <button class="tab" role="tab" data-tab="onda" aria-selected="false">Onda ICP</button>
@@ -219,6 +220,16 @@
     <div class="card" id="wave-card"></div>
   </section>
 
+  <!-- SINTESI DEL PAZIENTE -->
+  <section class="panel" id="tab-sintesi" role="tabpanel" hidden>
+    <div class="intro">
+      <p class="eyebrow">Paziente aperto · una pagina</p>
+      <h1>Sintesi</h1>
+      <p class="lead">Le misure principali del paziente aperto, per ambito, con livello, età del dato ed evidenza. Livelli e soglie sono quelli di «Da guardare»; non c'è un punteggio complessivo e non si salva nulla.</p>
+    </div>
+    <div id="sn-root"></div>
+  </section>
+
   <!-- EEG DAL BIS -->
   <section class="panel" id="tab-eeg" role="tabpanel" hidden>
     <div class="intro">
@@ -291,6 +302,7 @@
 <script src="assets/cartella.js"></script>
 <script src="assets/wave.js"></script>
 <script src="assets/eeg.js"></script>
+<script src="assets/sintesi.js"></script>
 <script src="assets/ward.js"></script>
 <script src="assets/main.js"></script>
 </body>

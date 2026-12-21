@@ -252,49 +252,49 @@
   function alerts(k) { focus = k || null; try { return rules(); } finally { focus = null; } }
   function rules() {
     var out = [], c = curCase(); if (!c || !c.entries.length) return out;
-    function add(sev, txt, refs, evk) { out.push({ sev: sev, txt: txt, refs: refs, ev: evk }); }
+    function add(sev, txt, refs, evk, key) { out.push({ sev: sev, txt: txt, refs: refs, ev: evk, key: key }); }   // key: misura a cui si riferisce (la usa la scheda Sintesi)
     function g(k) { return lastOf('ghost', function (v) { return v[k]; }); }
     var cp = lastOf('ghost', function (v) { return cpp(v); }), mp = g('map'), glu = g('glu'), hb = g('hb'), na = g('na'), tp = g('temp'), pc = g('paco2'), sp = g('spo2');
-    if (cp && cp.v < 60) add('crit', 'CPP ' + nf(cp.v, 0) + ' mmHg, sotto 60', ['taccone2020', 'sibicc2019'], 'map');
-    if (mp && mp.v < 80) add('warn', 'MAP ' + nf(mp.v, 0) + ' mmHg, sotto 80', ['taccone2020'], 'map');
-    if (glu && (glu.v < 80 || glu.v > 180)) add(glu.v < 70 ? 'crit' : 'warn', 'Glicemia ' + nf(glu.v, 0) + ' mg/dL, fuori da 80–180', ['taccone2020', 'fenger2026'], 'glu');
-    if (hb && hb.v < 7) add('crit', 'Emoglobina ' + nf(hb.v, 1) + ' g/dL, sotto 7', ['taccone2020', 'taccone2025tx'], 'hb');
-    else if (hb && hb.v < 9) add('info', 'Emoglobina ' + nf(hb.v, 1) + ' g/dL, area incerta 7–9: i trial recenti tendono a favorire soglie liberali', ['taccone2025tx', 'fu2026'], 'hb');
-    if (na && (na.v < 135 || na.v > 155)) add('crit', 'Sodio ' + nf(na.v, 0) + ' mEq/L, fuori da 135–155', ['taccone2020', 'raman2025'], 'na');
-    if (tp && tp.v > 38) add('warn', 'Temperatura ' + nf(tp.v, 1) + ' °C, sopra 38,0', ['taccone2020', 'madden2017'], 'temp');
-    if (pc && (pc.v < 35 || pc.v > 45)) add('warn', 'PaCO2 ' + nf(pc.v, 0) + ' mmHg, fuori da 35–45', ['taccone2020', 'robba2020'], 'paco2');
-    if (sp && sp.v < 90) add('crit', 'SpO2 ' + nf(sp.v, 0) + '%, sotto 90', ['taccone2020'], 'o2');
-    else if (sp && (sp.v < 94 || sp.v > 97)) add('info', 'SpO2 ' + nf(sp.v, 0) + '%, fuori da 94–97', ['taccone2020'], 'o2');
+    if (cp && cp.v < 60) add('crit', 'CPP ' + nf(cp.v, 0) + ' mmHg, sotto 60', ['taccone2020', 'sibicc2019'], 'map', 'cpp');
+    if (mp && mp.v < 80) add('warn', 'MAP ' + nf(mp.v, 0) + ' mmHg, sotto 80', ['taccone2020'], 'map', 'map');
+    if (glu && (glu.v < 80 || glu.v > 180)) add(glu.v < 70 ? 'crit' : 'warn', 'Glicemia ' + nf(glu.v, 0) + ' mg/dL, fuori da 80–180', ['taccone2020', 'fenger2026'], 'glu', 'glu');
+    if (hb && hb.v < 7) add('crit', 'Emoglobina ' + nf(hb.v, 1) + ' g/dL, sotto 7', ['taccone2020', 'taccone2025tx'], 'hb', 'hb');
+    else if (hb && hb.v < 9) add('info', 'Emoglobina ' + nf(hb.v, 1) + ' g/dL, area incerta 7–9: i trial recenti tendono a favorire soglie liberali', ['taccone2025tx', 'fu2026'], 'hb', 'hb');
+    if (na && (na.v < 135 || na.v > 155)) add('crit', 'Sodio ' + nf(na.v, 0) + ' mEq/L, fuori da 135–155', ['taccone2020', 'raman2025'], 'na', 'na');
+    if (tp && tp.v > 38) add('warn', 'Temperatura ' + nf(tp.v, 1) + ' °C, sopra 38,0', ['taccone2020', 'madden2017'], 'temp', 'temp');
+    if (pc && (pc.v < 35 || pc.v > 45)) add('warn', 'PaCO2 ' + nf(pc.v, 0) + ' mmHg, fuori da 35–45', ['taccone2020', 'robba2020'], 'paco2', 'paco2');
+    if (sp && sp.v < 90) add('crit', 'SpO2 ' + nf(sp.v, 0) + '%, sotto 90', ['taccone2020'], 'o2', 'spo2');
+    else if (sp && (sp.v < 94 || sp.v > 97)) add('info', 'SpO2 ' + nf(sp.v, 0) + '%, fuori da 94–97', ['taccone2020'], 'o2', 'spo2');
     var npi = lastOf('gcs', function (v) { var a = [v.npiL, v.npiR].filter(function (x) { return x !== undefined; }); return a.length ? Math.min.apply(null, a) : null; });
-    if (npi && npi.v < 3) add('crit', 'NPi ' + nf(npi.v, 1) + ', sotto 3', ['chen2011', 'jahns2019'], 'npi');
+    if (npi && npi.v < 3) add('crit', 'NPi ' + nf(npi.v, 1) + ', sotto 3', ['chen2011', 'jahns2019'], 'npi', 'npi');
     var lg = entries('gcs').slice(-1)[0];
-    if (lg && (lg.v.pupL === 'n' || lg.v.pupR === 'n')) add('crit', 'Pupilla non reattiva nell\'ultimo esame', ['muehlschlegel2024'], 'npi');
+    if (lg && (lg.v.pupL === 'n' || lg.v.pupR === 'n')) add('crit', 'Pupilla non reattiva nell\'ultimo esame', ['muehlschlegel2024'], 'npi', 'pupil');
     ['dx', 'sx'].forEach(function (side) {
       var vm = lastOf('tcd', function (v) { return v.vm; }, function (e) { return e.v.vessel === 'ACM' && e.v.side === side; });
-      if (vm && vm.v >= 120) add(vm.v >= 200 ? 'crit' : 'warn', 'Vm ACM ' + side + ' ' + nf(vm.v, 0) + ' cm/s (120–149 lieve, 150–199 moderato, > 200 grave)', ['samagh2019', 'vora1999'], 'tcd_v');
+      if (vm && vm.v >= 120) add(vm.v >= 200 ? 'crit' : 'warn', 'Vm ACM ' + side + ' ' + nf(vm.v, 0) + ' cm/s (120–149 lieve, 150–199 moderato, > 200 grave)', ['samagh2019', 'vora1999'], 'tcd_v', 'vm_' + side);
       var lr = lrPoints(side).slice(-1)[0];
-      if (lr && lr.v > 3) add(lr.v > 6 ? 'crit' : 'warn', 'Lindegaard ' + side + ' ' + nf(lr.v, 1) + ' (3–6 e > 6)', ['lind1989', 'samagh2019'], 'tcd_lr');
+      if (lr && lr.v > 3) add(lr.v > 6 ? 'crit' : 'warn', 'Lindegaard ' + side + ' ' + nf(lr.v, 1) + ' (3–6 e > 6)', ['lind1989', 'samagh2019'], 'tcd_lr', 'lr_' + side);
     });
     var ba = lastOf('tcd', function (v) { return v.vm; }, function (e) { return e.v.vessel === 'BA'; });
-    if (ba && ba.v > 70) add(ba.v > 85 ? 'crit' : 'warn', 'Vm basilare ' + nf(ba.v, 0) + ' cm/s (> 70 vasospasmo, > 85 moderato-grave)', ['samagh2019'], 'tcd_v');
+    if (ba && ba.v > 70) add(ba.v > 85 ? 'crit' : 'warn', 'Vm basilare ' + nf(ba.v, 0) + ' cm/s (> 70 vasospasmo, > 85 moderato-grave)', ['samagh2019'], 'tcd_v', 'ba');
     var lgh = lastOf('ghost', function (v) { return v.glu !== undefined || v.na !== undefined || v.map !== undefined ? 1 : null; });
-    if (lgh && refT() - lgh.t > FRESH.ghost) add('info', 'Ultimo GHOST-CAP ' + ago(refT() - lgh.t) + ' rispetto all\'ultima misura: valori puntuali che possono essere cambiati', [], 'design:fresh');
+    if (lgh && refT() - lgh.t > FRESH.ghost) add('info', 'Ultimo GHOST-CAP ' + ago(refT() - lgh.t) + ' rispetto all\'ultima misura: valori puntuali che possono essere cambiati', [], 'design:fresh', 'fresh');
     var cx = lastOf('co2rx', function (v) { return v.cox; });
-    if (cx && cx.v < 0.25) add('info', 'CO2Rx mediano ' + nf(cx.v, 2) + ', sotto ≈ 0,25 (soglia di reattività alla CO2 conservata; indice esplorativo)', ['gritti2026', 'gritti2025'], 'co2rx');
+    if (cx && cx.v < 0.25) add('info', 'CO2Rx mediano ' + nf(cx.v, 2) + ', sotto ≈ 0,25 (soglia di reattività alla CO2 conservata; indice esplorativo)', ['gritti2026', 'gritti2025'], 'co2rx', 'co2rx');
     var px = lastOf('hd', function (v) { return v.prx; });
-    if (px && px.v > 0.25) add('warn', 'PRx mediano ' + nf(px.v, 2) + ', sopra 0,25 (autoregolazione alterata; soglia da coorti di trauma cranico)', ['sorr2012', 'zeiler2018', 'stein2024'], 'prx');
+    if (px && px.v > 0.25) add('warn', 'PRx mediano ' + nf(px.v, 2) + ', sopra 0,25 (autoregolazione alterata; soglia da coorti di trauma cranico)', ['sorr2012', 'zeiler2018', 'stein2024'], 'prx', 'prx');
     var lx = lastOf('hd', function (v) { return v.lax; });
-    if (lx && lx.v > 0.25) add('info', 'LAx mediano ' + nf(lx.v, 2) + ' (indice a bassa risoluzione: per il LAx non ci sono soglie validate, la soglia 0,25 è del PRx, e il LAx discrimina l\'esito meno del PRx)', ['riemann2020', 'depreitere2014'], 'lax');
+    if (lx && lx.v > 0.25) add('info', 'LAx mediano ' + nf(lx.v, 2) + ' (indice a bassa risoluzione: per il LAx non ci sono soglie validate, la soglia 0,25 è del PRx, e il LAx discrimina l\'esito meno del PRx)', ['riemann2020', 'depreitere2014'], 'lax', 'lax');
     var dcp = lastOf('hd', function (v) { return (v.cpp !== undefined && v.cppopt !== undefined) ? v.cpp - v.cppopt : null; });
-    if (dcp && dcp.v < -5) add('info', 'CPP medio ' + nf(-dcp.v, 0) + ' mmHg sotto il CPPopt (scendere sotto il CPPopt si associa a esito peggiore nelle coorti; uso come target non dimostrato)', ['bogli2025', 'aries2012', 'svedung2024'], 'prx');
+    if (dcp && dcp.v < -5) add('info', 'CPP medio ' + nf(-dcp.v, 0) + ' mmHg sotto il CPPopt (scendere sotto il CPPopt si associa a esito peggiore nelle coorti; uso come target non dimostrato)', ['bogli2025', 'aries2012', 'svedung2024'], 'prx', 'gap');
     var on = lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; });
-    if (on && on.v > 5) add('warn', 'ONSD ' + nf(on.v, 1) + ' mm, sopra 5,0 (cut-off classico): possibile ICP elevata; test di screening, da confermare con la misura invasiva se possibile', ['koziarz2019', 'aletreby2022', 'agrawal2020'], 'onsd');
+    if (on && on.v > 5) add('warn', 'ONSD ' + nf(on.v, 1) + ' mm, sopra 5,0 (cut-off classico): possibile ICP elevata; test di screening, da confermare con la misura invasiva se possibile', ['koziarz2019', 'aletreby2022', 'agrawal2020'], 'onsd', 'onsd');
     var ne = lastOf('tcd', function (v) { return nicp(v); }, function (e) { return e.v.vessel === 'ACM'; });
-    if (ne && ne.v >= 20) add('info', 'ICP stimata dal Doppler ' + nf(ne.v, 0) + ' mmHg (formula di Czosnyka): è una stima con errore di ± 7–15 mmHg, utile per escludere più che per misurare', ['czosnyka1998', 'rasulo2022'], 'tcd_icp');
+    if (ne && ne.v >= 20) add('info', 'ICP stimata dal Doppler ' + nf(ne.v, 0) + ' mmHg (formula di Czosnyka): è una stima con errore di ± 7–15 mmHg, utile per escludere più che per misurare', ['czosnyka1998', 'rasulo2022'], 'tcd_icp', 'nicp');
     var w21 = lastOf('wave', function (v) { return v.p2p1; });
-    if (w21 && w21.v >= 1.2) add('info', 'P2/P1 mediano ' + nf(w21.v, 2) + ', da 1,2 in su: compliance intracranica ridotta secondo le soglie di studi con sensore non invasivo (esteso qui alla forma d\'onda invasiva)', ['ess2023', 'b4c2025', 'caldas2026'], 'p2p1');
+    if (w21 && w21.v >= 1.2) add('info', 'P2/P1 mediano ' + nf(w21.v, 2) + ', da 1,2 in su: compliance intracranica ridotta secondo le soglie di studi con sensore non invasivo (esteso qui alla forma d\'onda invasiva)', ['ess2023', 'b4c2025', 'caldas2026'], 'p2p1', 'p2p1');
     var wf = lastOf('wave', function (v) { return v.fus; });
-    if (wf && wf.v >= 50) add('info', 'Onda ICP arrotondata: P1 e P2 fusi in un\'unica cresta nel ' + nf(wf.v, 0) + '% dei blocchi (schema didattico: perdita critica di compliance)', [], 'p2p1');
+    if (wf && wf.v >= 50) add('info', 'Onda ICP arrotondata: P1 e P2 fusi in un\'unica cresta nel ' + nf(wf.v, 0) + '% dei blocchi (schema didattico: perdita critica di compliance)', [], 'p2p1', 'fus');
     var rank = { crit: 0, warn: 1, info: 2 };
     return out.sort(function (a, b) { return rank[a.sev] - rank[b.sev]; });
   }
@@ -458,7 +458,7 @@
   }
 
   function renderAll() { if (shown !== S.state().current) { shown = S.state().current; editing = null; delArmed = false; } renderBar(); renderTiles(); renderOverview(); renderForm(); buildCharts(); renderRegistry(); $('#tr-empty').hidden = !!(S.cur() && S.cur().entries.length); }
-  BT.trend = { setKind: function (k) { if (FORMS[k]) { kind = k; editing = null; if (S.cur()) renderForm(); } }, alerts: alerts, overview: renderOverview, render: renderAll, redraw: drawAll, gcsTotal: gcsTotal, gcsP: gcsP, cpp: cpp, pi: pi, lrPoints: lrPoints, panels: PANELS };
+  BT.trend = { setKind: function (k) { if (FORMS[k]) { kind = k; editing = null; if (S.cur()) renderForm(); } }, alerts: alerts, fresh: FRESH, ago: ago, overview: renderOverview, render: renderAll, redraw: drawAll, gcsTotal: gcsTotal, gcsP: gcsP, cpp: cpp, pi: pi, lrPoints: lrPoints, panels: PANELS };
   BT.initTrend = function () {
     bind(); renderAll();
   };

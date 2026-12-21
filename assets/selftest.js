@@ -549,7 +549,7 @@
     BT.openEv('prx'); ok(!document.getElementById('evdrawer').hidden && document.querySelectorAll('#ev-body .lb').length >= 3, 'pannello laterale della letteratura');
     // 6. cifratura
     var plain = { a: 1, glu: 142 };
-    m3Tests().then(eegTests).then(function () { return BT.sync._crypto.setKey('una passphrase lunga', btoa('0123456789abcdef')); }).then(function () { return BT.sync._crypto.encrypt(plain); }).then(function (blob) {
+    m3Tests().then(eegTests).then(sintesiTests).then(function () { return BT.sync._crypto.setKey('una passphrase lunga', btoa('0123456789abcdef')); }).then(function () { return BT.sync._crypto.encrypt(plain); }).then(function (blob) {
       ok(blob.ct && blob.ct.indexOf('glu') < 0 && !!blob.iv, 'cifratura AES-GCM: il testo cifrato non contiene i dati');
       return BT.sync._crypto.decrypt(blob);
     }).then(function (back) {
@@ -844,6 +844,60 @@
       S.deleteCase('BT-EEG'); S.createCase('BT-EEG', 'TBI'); E.render();
       ok(E.state.recs.length === 0, 'caso eliminato e ricreato con lo stesso codice: nessun dato EEG ereditato'); S.deleteCase('BT-EEG');
     });
+  }
+
+  /* scheda Sintesi: livelli dalle regole di «Da guardare», dati vecchi, cervello per lato, nessun dato salvato (solo numeri inventati) */
+  function sintesiTests() {
+    var S = BT.store, host = function () { return document.getElementById('sn-root'); }, keep = S.state().current;
+    function rowOf(label) { return Array.prototype.filter.call(host().querySelectorAll('.sn-rows li'), function (x) { return x.querySelector('.sn-k').textContent === label; })[0] || null; }
+    function dot(label) { var li = rowOf(label), d = li && li.querySelector('.sn-dot'); return d ? d.className.replace('sn-dot', '').trim() : null; }
+    function tileLv(label) { var t = Array.prototype.filter.call(host().querySelectorAll('.sn-tile'), function (x) { return x.querySelector('.sn-l').textContent === label; })[0]; return t ? t.className.replace('sn-tile', '').trim() : null; }
+    function cards(cls) { return host().querySelectorAll('.sn-card.' + cls).length; }
+    // nessun paziente aperto
+    S.state().current = null; BT.showTab('sintesi', true);
+    ok(/Nessun paziente aperto/.test(host().textContent) && !host().querySelector('.sn-card'), 'Sintesi senza paziente: messaggio chiaro, nessuna scheda');
+    S.state().current = keep;
+    // caso di esempio simulato: ogni regola ha la sua chiave e la striscia ha tante voci quante le regole
+    S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.showTab('sintesi', true);
+    var al = BT.trend.alerts();
+    ok(al.length > 0 && al.every(function (a) { return !!a.key; }), 'regole di «Da guardare»: tutte con la chiave della misura (' + al.length + ')');
+    ok(host().querySelectorAll('.sn-chips .pill').length === al.length, 'striscia «Da guardare»: una voce per regola');
+    ok(host().querySelectorAll('.sn-card').length === 7 && !!host().querySelector('.sn-brain svg') && host().querySelectorAll('.sn-brain .sn-tg').length === 6, 'Sintesi: 6 schede più il controllo sistemico, cervello con 6 riquadri');
+    ok(!document.getElementById('tab-sintesi').hidden && document.querySelector('.tab[data-tab="sintesi"]').getAttribute('aria-selected') === 'true', 'scheda Sintesi raggiungibile dal menu');
+    // caso inventato: livelli e soglie vengono dalle regole esistenti
+    S.createCase('BT-SN', 'TBI');
+    S.addEntry('ghost', S.mk(1, '08:00'), { map: 86, icp: 26 }); S.addEntry('ghost', S.mk(1, '12:00'), { map: 85, icp: 25 });
+    S.addEntry('ghost', S.mk(1, '14:00'), { glu: 142, hb: 8.4, spo2: 96, na: 141, temp: 38.4, map: 84, icp: 26, paco2: 41, rass: -3 });
+    S.addEntry('gcs', S.mk(1, '14:00'), { e: 2, v: 1, m: 5, tube: true, pupL: 'r', pupR: 'n', npiL: 3.8, npiR: 2.1 });
+    S.addEntry('tcd', S.mk(1, '11:00'), { side: 'dx', vessel: 'ACM', vs: 230, vd: 90, vm: 138 }); S.addEntry('tcd', S.mk(1, '11:05'), { side: 'dx', vessel: 'ACI', vs: 70, vd: 24, vm: 40 });
+    S.addEntry('tcd', S.mk(1, '11:10'), { side: 'sx', vessel: 'ACM', vs: 140, vd: 52, vm: 82 });
+    S.addEntry('hd', S.mk(1, '13:00'), { ini: 0, prx: 0.31, cpp: 60, cppopt: 70, icp: 25, pcti: 12, dur: 600 });
+    BT.showTab('sintesi', true);
+    ok(dot('CPP') === 'crit' && dot('ICP') === 'none' && dot('NPi destra') === 'crit' && dot('NPi sinistra') === 'ok', 'CPP 58 e NPi destra 2,1 in «Attenzione»; ICP senza soglia; NPi sinistra nella norma');
+    ok(dot('Vm ACM destra') === 'warn' && dot('Vm ACM sinistra') === 'ok' && dot('Lindegaard destra') === 'warn', 'Doppler per lato: Vm 138 a destra «Controllare», sinistra nella norma');
+    ok(dot('PRx mediano') === 'warn' && dot('CPP medio meno CPPopt') === 'info' && dot('CPPopt') === 'none', 'autoregolazione: PRx 0,31 come nelle regole, CPP sotto il CPPopt in «Nota»');
+    ok(tileLv('T · Temperatura') === 'warn' && tileLv('H · Emoglobina') === 'info' && tileLv('G · Glicemia') === 'ok' && tileLv('A · CPP') === 'crit' && tileLv('C · RASS') === 'none', 'tessere GHOST-CAP con gli stessi livelli delle regole');
+    ok(cards('s-crit') === 3 && cards('s-warn') === 2 && cards('s-nd') === 2, 'livello della scheda = il più alto tra le righe (3 attenzione, 2 controllare, 2 senza dati)');
+    var brainFill = host().querySelector('.sn-brain').innerHTML;
+    ok((brainFill.match(/fill:var\(--crit\)/g) || []).length === 1 && (brainFill.match(/fill:var\(--warn\)/g) || []).length === 1 && host().querySelectorAll('.sn-brain .sn-tg.empty').length === 2, 'cervello: NPi destra rosso, Vm destra ambra, ONSD senza dato (tratteggiato)');
+    ok(!!rowOf('ICP').querySelector('.sn-spark') && !rowOf('CPP medio meno CPPopt').querySelector('.sn-spark'), 'mini-curva solo dove ci sono almeno 3 punti');
+    ok(host().querySelectorAll('.sn-chips .pill').length === BT.trend.alerts().length, 'striscia «Da guardare»: una voce per regola anche nel caso inventato');
+    // dati vecchi: una misura molto più tardi rende vecchi i valori precedenti
+    var before = JSON.stringify(S.cur());
+    S.addEntry('bis', S.mk(3, '12:00'), { bis: 47, sr: 8, sqi: 95 }); BT.showTab('sintesi', true);
+    ok(dot('NPi sinistra') === 'old' && dot('Vm ACM sinistra') === 'old' && dot('Vm ACM destra') === 'warn' && dot('CPP') === 'crit', 'dati vecchi: nella norma diventa grigio, fuori norma resta colorato');
+    ok(/dato vecchio/.test(rowOf('Vm ACM destra').querySelector('.sn-age').textContent) && rowOf('Vm ACM destra').querySelector('.sn-age.stale') && tileLv('G · Glicemia') === 'old', 'dato vecchio dichiarato con l\'età (rispetto all\'ultima misura)');
+    ok(dot('BIS') === 'none' && host().querySelector('.sn-card.s-none') && !host().querySelector('.sn-card.s-nd .sn-rows'), 'BIS senza soglia: scheda «Senza soglia» e non «Nessun dato»');
+    var rendered = JSON.stringify(S.cur()), n = S.cur().entries.length;
+    BT.sintesi.render();
+    ok(JSON.stringify(S.cur()) === rendered && rendered.replace(/"id":"[^"]*"|"m":\d+/g, '').length > 0 && S.cur().entries.length === n && before !== rendered, 'la pagina non salva nulla nel caso: le misure restano quelle inserite');
+    // i collegamenti portano alla scheda giusta
+    host().querySelector('.sn-card [data-go="cruscotto"]').click();
+    ok(!document.getElementById('tab-cruscotto').hidden && document.getElementById('tab-sintesi').hidden, 'collegamento «→ scheda Cruscotto»');
+    BT.showTab('sintesi', true);
+    // cambiando caso non si vedono le misure dell'altro
+    S.deleteCase('BT-SN'); S.setCurrent('ESEMPIO-SAH'); BT.showTab('sintesi', true);
+    ok(/ESEMPIO-SAH/.test(host().textContent) && !/BT-SN/.test(host().textContent), 'cambiando paziente la pagina mostra quello aperto');
   }
 
   var mock = (location.search.match(/[?&]mock=([^&]+)/) || [])[1];

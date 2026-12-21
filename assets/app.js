@@ -346,7 +346,7 @@ $('#b-show').addEventListener('click',function(){
 });
 
 /* ---------- schede ---------- */
-const TABS=['reparto','mappa','ammissione','trend','cruscotto','pvindex','onda','eeg','til','letteratura','archivio'];
+const TABS=['reparto','mappa','ammissione','trend','sintesi','cruscotto','pvindex','onda','eeg','til','letteratura','archivio'];
 function showTab(name,keepHash){
   if(TABS.indexOf(name)<0)name='reparto';
   TABS.forEach(function(t){const p=$('#tab-'+t);if(p)p.hidden=t!==name;});
