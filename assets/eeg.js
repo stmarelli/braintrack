@@ -405,6 +405,12 @@
     '<li><b>Sevoflurano</b>: simile al propofol; a dosi alte si aggiunge il theta e il colore diventa uniforme fino all\'alfa.</li>' +
     '<li><b>Ketamina</b>: attività rapida a 25–32 Hz con onde lente irregolari (porta le frequenze a 30 Hz).</li>' +
     '<li><b>Burst suppression</b>: righe verticali, attività alternata a silenzio.</li></ul>';
+  /* avviso: che un lato sia sinistro o destro non è scritto in un documento del produttore */
+  var SIDE_SHORT = 'Sinistra e destra sono dedotti dai file, non da un documento del produttore: confrontali con il monitor.';
+  function sideLong(rec) {
+    return rec.kind === 'hist' ? 'Nello storico il file dichiara solo l\'inizio delle colonne «RIGHT»: che le altre siano la sinistra è dedotto, e così il verso dell\'asimmetria (quota di potenza a sinistra). Non è scritto in un documento del produttore: la prima volta confrontalo con il monitor.'
+      : 'Sinistra = canali 1–2 e destra = canali 3–4, e l\'asimmetria come quota di potenza a sinistra, sono <b>dedotti dai file</b> (impedenze e valori dello storico), non da un documento del produttore: la prima volta confrontali con il monitor.';
+  }
   function render() {
     var host = $('#eeg-card'); if (!host) return;
     if (own()) { job++; busy = ''; }
@@ -426,16 +432,16 @@
         h += '<div class="eg-h"><h4>Densitometria spettrale ' + BT.evBtn('eeg_dsa') + '</h4><div class="eg-ctl">' +
           '<label class="small">Canale <select id="eg-ch">' + opts(Array.from({ length: rec.eeg.nch }, function (_, c) { return [c, chName(rec.eeg.nch, c)]; }), st.ch) + '</select></label>' +
           '<label class="small">Frequenze <select id="eg-fmax">' + opts([[20, '0–20 Hz'], [30, '0–30 Hz']], st.fmax) + '</select></label>' +
-          '<label class="small">Colori <select id="eg-scale">' + opts([['-25,10', 'da −25 a 10 dB'], ['-10,25', 'da −10 a 25 dB'], ['auto', 'automatici']], st.scale) + '</select></label></div></div>' +
+          '<label class="small">Colori <select id="eg-scale">' + opts([['-25,10', 'da −25 a 10 dB'], ['-10,25', 'da −10 a 25 dB'], ['auto', 'automatici']], st.scale) + '</select></label></div></div>' + (rec.eeg.nch === 4 ? '<p class="small eg-side">' + SIDE_SHORT + '</p>' : '') +
           '<p class="eg-title" id="eg-title"></p><p class="small" id="eg-desc"></p>';
         if (d) h += '<div class="eg-charts" id="eg-dsabox"><canvas class="eg-dsa" role="img" aria-label="Densitometria spettrale"></canvas><div id="eg-dsax"></div>' + OVER + '</div>';
         else h += '<p class="small" id="eg-prog" role="status">' + esc(busy || 'Calcolo della densitometria…') + '</p>';
         h += READ + '<p class="small">' + BT.ui.refA('purdon2015') + '</p></details>';
       }
-      if (rec.L) h += '<h4 style="margin-top:20px">Numeri del monitor' + (bil ? ' <span class="small"><span class="eg-key" style="--k:var(--s-icp)">sinistra</span> <span class="eg-key" style="--k:var(--s-map)">destra</span></span>' : '') + '</h4><div class="eg-charts" id="eg-charts"><div id="eg-trends"></div>' + OVER + '</div>';
+      if (rec.L) h += '<h4 style="margin-top:20px">Numeri del monitor' + (bil ? ' <span class="small"><span class="eg-key" style="--k:var(--s-icp)">sinistra</span> <span class="eg-key" style="--k:var(--s-map)">destra</span></span>' : '') + '</h4>' + (bil ? '<p class="small eg-side">' + SIDE_SHORT + '</p>' : '') + '<div class="eg-charts" id="eg-charts"><div id="eg-trends"></div>' + OVER + '</div>';
       h += '<h4 style="margin-top:18px">Riepilogo del tratto visibile ' + BT.evBtn('eeg_sr') + '</h4><div id="eg-sum"></div>';
       h += '<div class="cx-lim"><h4>Limiti</h4><ul><li>Solo derivazioni frontali: un tracciato tranquillo non esclude crisi o ischemia altrove. Non è un cEEG.</li><li>BIS, SR e asimmetria vengono da algoritmi del produttore, non pubblicati e sviluppati per l\'anestesia.</li><li>Muscolo (EMG), movimento, elettrobisturi e dispositivi alterano numeri e densitometria: controlla la qualità del segnale e il tracciato sul monitor.</li>' +
-        (rec.eeg && rec.eeg.nch === 4 ? '<li>Sinistra = canali 1–2 e destra = canali 3–4 è <b>dedotto dai file</b> (impedenze e valori dello storico), non da un documento del produttore: la prima volta confrontalo con il monitor.</li>' : '') + '</ul></div>';
+        (rec.R || (rec.eeg && rec.eeg.nch === 4) ? '<li>' + sideLong(rec) + '</li>' : '') + '</ul></div>';
     }
     host.innerHTML = h; bind(rec); if (rec) draw(rec);
   }
@@ -575,8 +581,8 @@
       panel(rec, W, { id: 'sr', t: 'Rapporto di soppressione (%)', lo: 0, hi: srTop, ticks: [0, srTop / 2, srTop], series: ser('sr', true) });
     if (rec.kind === 'live') h += panel(rec, W, { id: 'sef', t: 'SEF95 del monitor (Hz)', lo: 0, hi: 30, ticks: [0, 10, 20, 30], series: ser('sef', true) });
     h += panel(rec, W, { id: 'emg', t: 'EMG (dB)', h: 80, lo: 25, hi: 60, ticks: [30, 45, 60], series: ser('emg', false) });
-    if (rec.R) h += panel(rec, W, { id: 'asym', t: 'Asimmetria: quota di potenza a sinistra (%) · 50 = lati uguali', h: 90, lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100], ref: 50, series: [{ v: rec.asym, ok: rec.asymOk, c: 'var(--s-prx)' }] });
-    h += panel(rec, W, { id: 'sqi', t: 'Qualità del segnale (SQI) · sotto 50 BIS, SR, SEF e asimmetria non sono mostrati', h: 74, lo: 0, hi: 100, ticks: [0, 50, 100], ref: 50, series: ser('sqi', false) }) + axis(rec, W, true);
+    if (rec.R) h += panel(rec, W, { id: 'asym', t: 'Asimmetria: quota a sinistra (dedotta dai file)', h: 90, lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100], ref: 50, series: [{ v: rec.asym, ok: rec.asymOk, c: 'var(--s-prx)' }] });
+    h += panel(rec, W, { id: 'sqi', t: 'Qualità (SQI): sotto 50 numeri nascosti', h: 74, lo: 0, hi: 100, ticks: [0, 50, 100], ref: 50, series: ser('sqi', false) }) + axis(rec, W, true);
     host.innerHTML = h;
   }
   /* valori del tratto [a, b): solo campioni con segnale valido */
@@ -614,7 +620,7 @@
       for (var i = i0; i < i1; i++) if (rec.asymOk[i] && fin(rec.asym[i])) as.push(rec.asym[i]);
       h += '<div class="reg-w"><table class="reg"><thead><tr><th>Dal monitor</th>' + (rec.R ? '<th>Sinistra</th><th>Destra</th>' : '<th>Valore</th>') + '</tr></thead><tbody>' +
         rows.map(function (r) { return '<tr><td>' + r[0] + '</td>' + s.map(function (x) { return '<td class="mono">' + r[1](x) + '</td>'; }).join('') + '</tr>'; }).join('') +
-        (rec.R ? '<tr><td>Asimmetria mediana (quota a sinistra) ' + BT.evBtn('eeg_asym') + '</td><td class="mono" colspan="2">' + nf(median(as)) + '%' + (as.length ? ' (IQR ' + nf(quant(as, 0.25)) + '–' + nf(quant(as, 0.75)) + ')' : '') + '</td></tr>' : '') + '</tbody></table></div>';
+        (rec.R ? '<tr><td>Asimmetria mediana (quota a sinistra, dedotta dai file; 50 = lati uguali) ' + BT.evBtn('eeg_asym') + '</td><td class="mono" colspan="2">' + nf(median(as)) + '%' + (as.length ? ' (IQR ' + nf(quant(as, 0.25)) + '–' + nf(quant(as, 0.75)) + ')' : '') + '</td></tr>' : '') + '</tbody></table></div>';
     } else h = '<p class="small">Senza il file delle tendenze (.spa) non ci sono numeri del monitor.</p>';
     host.innerHTML = h;
   }

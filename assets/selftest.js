@@ -812,6 +812,7 @@
       var st = E.state, rec = st.recs[0].rec, card = document.getElementById('eeg-card');
       function title(a, b) { st.view = a === null ? null : { a: a, b: b }; E.render(); return document.getElementById('eg-title').textContent; }
       ok(st.recs.length === 4 && st.recs[0].live && st.sel === 0 && /^EEG completo/.test(st.recs[0].label) && /^Storico/.test(st.recs[1].label), 'caricamento: registrazione con EEG per prima, poi le registrazioni dello storico (' + st.recs.length + ')');
+      ok(card.querySelectorAll('.eg-side').length === 2 && /dedotti dai file/.test(card.querySelector('.cx-lim').textContent) && /dedotta dai file/.test(document.getElementById('eg-trends').textContent) && /dedotta dai file/.test(document.getElementById('eg-sum').textContent), 'avviso su sinistra e destra: accanto al menu del canale, ai numeri, all\'asimmetria e nei limiti');
       ok(rec.dsa[0] && rec.dsa[0].ncol === 719 && !rec.dsa[1] && card.querySelectorAll('canvas.eg-dsa').length === 1 && card.querySelectorAll('#eg-trends svg').length === 7 && !card.querySelector('#eg-raw'), 'un solo canale: una densitometria e i numeri del monitor, senza tracciato grezzo');
       var t1 = title(0, 590), t2 = title(600, 1200), t3 = title(1200, 1800);
       ok(/canale 1/.test(t1) && /onde lente e delta con attività a 1[234]/.test(t1) && /soppressione/.test(t2) && /con attività/.test(t3), 'titolo sui tre blocchi simulati: ' + t1 + ' | ' + t2);
@@ -829,8 +830,15 @@
       ok(rec.dsa[2] && card.querySelectorAll('canvas.eg-dsa').length === 1 && /Destra · canale 3/.test(tr) && /senza picco/.test(tr), 'cambio di canale: a destra nel terzo blocco i fusi spariscono (' + tr + ')');
       var sel = document.getElementById('eg-sel'); sel.value = '1'; sel.onchange();
       ok(card.querySelectorAll('canvas.eg-dsa').length === 0 && /Non ci sono EEG grezzo/.test(card.textContent) && card.querySelectorAll('#eg-trends svg').length === 6, 'storico: nessuna densitometria e spiegazione a video');
+      function pick(n) { var e = document.getElementById('eg-sel'); e.value = n; e.onchange(); }
+      var hs = [1, 2, 3].map(function (k) { pick(String(k)); return { two: !!E.state.recs[k].rec.R, n: card.querySelectorAll('.eg-side').length, lim: card.querySelector('.cx-lim').textContent }; });
+      ok(hs.some(function (x) { return x.two; }) && hs.some(function (x) { return !x.two; }) && hs.every(function (x) { return x.two ? x.n === 1 && /«RIGHT»/.test(x.lim) : x.n === 0 && !/dedott/.test(x.lim); }), 'storico: avviso solo quando compaiono entrambi i lati (' + hs.map(function (x) { return x.two ? 'due lati' : 'un lato'; }).join(', ') + ')');
+      pick('1');
       ok(!JSON.stringify(S.state().cases['BT-EEG']).match(/bis|sef|eeg_/i) && S.state().cases['BT-EEG'].entries.length === 0, 'nulla viene salvato nel caso');
-      return E.loadFiles([F('x', 'a.txt')]);
+      return E.loadFiles([F(demo.spa, 'L2.spa')]).then(function () {
+        ok(!E.state.recs[0].rec.eeg && card.querySelectorAll('.eg-side').length === 1 && /dedotti dai file/.test(card.querySelector('.cx-lim').textContent), 'Live Data senza EEG grezzo: l\'avviso su sinistra e destra compare comunque');
+        return E.loadFiles([F('x', 'a.txt')]);
+      });
     }).then(function () {
       ok(/Non trovo dati del BIS/.test(document.getElementById('eeg-card').textContent), 'file estranei: messaggio chiaro');
       S.deleteCase('BT-EEG'); S.createCase('BT-EEG', 'TBI'); E.render();
