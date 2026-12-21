@@ -26,7 +26,7 @@ Elenco di tutte le regole che l'app valuta sull'ultima misura di ciascun paramet
 | ONSD | massimo dei due occhi > 5,0 mm | Attenzione | [Koziarz 2019 (ONSD)](https://pubmed.ncbi.nlm.nih.gov/31739316/), [Aletreby 2022 (ONSD)](https://pubmed.ncbi.nlm.nih.gov/33893746/), [Agrawal 2020 (ONSD)](https://pubmed.ncbi.nlm.nih.gov/33048902/) | Cut-off classico a 3 mm dietro il globo: test di screening, da confermare con la misura invasiva; i cut-off proposti vanno da 4,1 a 7,2 mm. |
 | ICP stimata dal Doppler | ≥ 20 mmHg (formula di Czosnyka, solo ACM, serve la MAP) | Nota | [Czosnyka 1998 (CPP Doppler)](https://pubmed.ncbi.nlm.nih.gov/9576246/), [Rasulo 2022](https://pubmed.ncbi.nlm.nih.gov/35428353/) | Stima con errore tipico di ± 7–15 mmHg, utile per escludere l'ipertensione e non per misurarla. |
 | P2/P1 | mediano ≥ 1,2 (sintesi di una registrazione dell'onda ICP) | Nota | [Da Costa 2023 (P2/P1)](https://pubmed.ncbi.nlm.nih.gov/38075977/), [Frigieri 2025 (B4C)](https://pubmed.ncbi.nlm.nih.gov/40293697/), [Caldas 2026 (B4C)](https://pubmed.ncbi.nlm.nih.gov/42806262/) | Compliance ridotta secondo soglie di studi con sensore non invasivo, estese alla forma d'onda invasiva. |
-| Dato vecchio | GHOST-CAP più vecchio di 6 h rispetto all'ultima misura (rivalutazione ogni 6 ore) | Nota | scelta di progetto | Non è un cut-off di letteratura: è un'impostazione del reparto. |
+| Dato vecchio | GHOST-CAP più vecchio di 12 h rispetto all'ultima misura (rivalutazione ogni 6 ore) | Nota | scelta di progetto | Non è un cut-off di letteratura: è un'impostazione del reparto. |
 
 ## Non coperto
 

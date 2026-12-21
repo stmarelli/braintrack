@@ -269,7 +269,7 @@
     S.addEntry('co2rx', S.mk(9, '09:00'), { cox: 0.1, coxp: 20, dur: 300 });
     S.addEntry('hd', S.mk(9, '09:00'), { prx: 0.4, prxp: 70, cpp: 62, cppopt: 74, pcti: 30, dose: 5, thr: 22, dur: 600 });
     var al = BT.trend.alerts();
-    ok(al.some(function (a) { return /CO2Rx/.test(a.txt) && a.refs.indexOf('gritti2026') >= 0; }) && al.some(function (a) { return /PRx mediano 0,40/.test(a.txt) && a.refs.indexOf('sorr2012') >= 0 && a.sev === 'warn'; }) && al.some(function (a) { return /sotto il CPPopt/.test(a.txt) && a.refs.indexOf('bogli2025') >= 0; }), '«Da guardare»: CO2Rx sotto 0,25, PRx sopra 0,25 e CPP sotto il CPPopt, con le fonti');
+    ok(al.some(function (a) { return /CO2Rx/.test(a.txt) && a.refs.indexOf('gritti2026') >= 0; }) && al.some(function (a) { return /PRx mediano 0,40/.test(a.txt) && a.refs.indexOf('sorr2012') >= 0 && a.sev === 'crit'; }) && al.some(function (a) { return /sotto il CPPopt/.test(a.txt) && a.refs.indexOf('bogli2025') >= 0; }), '«Da guardare»: CO2Rx sotto 0,25, PRx sopra 0,25 e CPP sotto il CPPopt, con le fonti');
     ok(BT.NODES.some(function (n) { return n.id === 'co2rx'; }) && BT.blocksFor('co2rx').length >= 4 && BT.blocksFor('prx').length >= 9 && BT.blocksFor('dose').length >= 7 && !!BT.REFS.gritti2026 && BT.REFS.gritti2026.doi === '10.1007/s12028-025-02429-4' && ['zeiler2018', 'stein2024', 'svedung2024', 'bogli2025', 'steiner2002'].every(function (r) { return !!BT.REFS[r] && !!BT.REFS[r].pmid; }), 'mappa e letteratura: CO2Rx con articolo di riferimento e DOI; PRx e CPPopt con le soglie e le fonti verificate');
     S.reset(); S.makeSample(); S.setCurrent('ESEMPIO-SAH'); BT.flow.refresh();
     // 4e. punteggi guidati (RASS, CPOT, GCS, Fisher…)
@@ -305,18 +305,18 @@
     // 4f. v0.6: Tappe tolta, GHOST-CAP ogni 6 h, ONSD e stima dell'ICP dal Doppler, PV index salvato, TIL giornaliero, onda ICP (P2/P1)
     ok(!document.getElementById('tab-tappe') && !document.querySelector('[data-tab="tappe"]') && ['onda', 'til'].every(function (k) { return !!document.querySelector('#tabs [data-tab="' + k + '"]') && !!document.getElementById('tab-' + k); }), 'scheda «Tappe» tolta; nuove schede «Onda ICP» e «TIL» presenti');
     S.createCase('BT-V6', 'TBI'); S.setCurrent('BT-V6');
-    S.addEntry('ghost', S.mk(5, '08:00'), { glu: 120, na: 140 }); S.addEntry('bis', S.mk(5, '13:00'), { bis: 50 });
+    S.addEntry('ghost', S.mk(5, '08:00'), { glu: 120, na: 140 }); S.addEntry('bis', S.mk(5, '19:00'), { bis: 50 });
     var fr1 = BT.trend.alerts().some(function (a) { return /Ultimo GHOST-CAP/.test(a.txt); });
-    S.addEntry('bis', S.mk(5, '15:00'), { bis: 52 });
+    S.addEntry('bis', S.mk(5, '21:00'), { bis: 52 });
     var fr2 = BT.trend.alerts().some(function (a) { return /Ultimo GHOST-CAP/.test(a.txt); });
-    ok(!fr1 && fr2, 'GHOST-CAP: nessun avviso a 5 ore dall\'ultimo, avviso a 7 ore (rivalutazione ogni 6 h)');
+    ok(!fr1 && fr2, 'GHOST-CAP: nessun avviso a 11 ore dall\'ultimo, avviso a 13 ore (rivalutazione ogni 6 h, dato vecchio dopo 12)');
     ok(!S.validate('onsd', S.mk(5, '10:00'), { onsdR: 1 }).ok && !S.validate('onsd', S.mk(5, '10:00'), {}).ok && S.validate('onsd', S.mk(5, '10:00'), { onsdR: 5.6, onsdL: 5.2 }).ok, 'ONSD: valori implausibili e modulo vuoto rifiutati');
     S.addEntry('onsd', S.mk(5, '10:00'), { onsdR: 5.6, onsdL: 5.2 });
     var rv = S.validate('tcd', S.mk(5, '11:00'), { vs: 90, vd: 30, map: 90 }, { side: 'dx', vessel: 'ACM' });
     ok(rv.ok && rv.v.vm === 50 && rv.v.map === 90, 'Doppler: la MAP viene salvata con la misura e Vm si calcola da Vs e Vd (' + (rv.v && rv.v.vm) + ')');
     S.addEntry('tcd', S.mk(5, '11:00'), rv.v);
     var al6 = BT.trend.alerts();
-    ok(al6.some(function (a) { return /ONSD 5,6/.test(a.txt) && a.sev === 'warn' && a.refs.indexOf('koziarz2019') >= 0; }) && al6.some(function (a) { return /ICP stimata dal Doppler 22/.test(a.txt) && a.refs.indexOf('czosnyka1998') >= 0; }), '«Da guardare»: ONSD sopra 5,0 e ICP stimata dal Doppler (90 − (90·30/50 + 14) = 22), con le fonti');
+    ok(al6.some(function (a) { return /ONSD 5,6/.test(a.txt) && a.sev === 'crit' && a.refs.indexOf('koziarz2019') >= 0; }) && al6.some(function (a) { return /ICP stimata dal Doppler 22/.test(a.txt) && a.refs.indexOf('czosnyka1998') >= 0; }), '«Da guardare»: ONSD sopra 5,0 e ICP stimata dal Doppler (90 − (90·30/50 + 14) = 22), con le fonti');
     BT.showTab('trend', true); BT.trend.render(); BT.trend.setKind('onsd');
     ok(!!document.querySelector('#tab-trend [data-pid="onsd"]') && !!document.querySelector('#tab-trend [data-pid="tnicp"]') && !!document.getElementById('f-onsdR') && document.querySelectorAll('#tr-tiles .gt').length === 22, 'Trend: modulo ONSD, grafico ONSD e grafico dell\'ICP stimata dal Doppler');
     BT.trend.setKind('tcd'); document.getElementById('f-vd').value = '30'; document.getElementById('f-vm').value = '50'; document.getElementById('f-map').value = '90'; document.getElementById('f-map').dispatchEvent(new Event('input'));
@@ -875,9 +875,9 @@
     BT.showTab('sintesi', true);
     ok(dot('CPP') === 'crit' && dot('ICP') === 'none' && dot('NPi destra') === 'crit' && dot('NPi sinistra') === 'ok', 'CPP 58 e NPi destra 2,1 in «Attenzione»; ICP senza soglia; NPi sinistra nella norma');
     ok(dot('Vm ACM destra') === 'warn' && dot('Vm ACM sinistra') === 'ok' && dot('Lindegaard destra') === 'warn', 'Doppler per lato: Vm 138 a destra «Controllare», sinistra nella norma');
-    ok(dot('PRx mediano') === 'warn' && dot('CPP medio meno CPPopt') === 'info' && dot('CPPopt') === 'none', 'autoregolazione: PRx 0,31 come nelle regole, CPP sotto il CPPopt in «Nota»');
+    ok(dot('PRx mediano') === 'crit' && dot('CPP medio meno CPPopt') === 'info' && dot('CPPopt') === 'none', 'autoregolazione: PRx 0,31 in «Attenzione», CPP sotto il CPPopt in «Nota»');
     ok(tileLv('T · Temperatura') === 'warn' && tileLv('H · Emoglobina') === 'info' && tileLv('G · Glicemia') === 'ok' && tileLv('A · CPP') === 'crit' && tileLv('C · RASS') === 'none', 'tessere GHOST-CAP con gli stessi livelli delle regole');
-    ok(cards('s-crit') === 3 && cards('s-warn') === 2 && cards('s-nd') === 2, 'livello della scheda = il più alto tra le righe (3 attenzione, 2 controllare, 2 senza dati)');
+    ok(cards('s-crit') === 4 && cards('s-warn') === 1 && cards('s-nd') === 2, 'livello della scheda = il più alto tra le righe (4 attenzione, 1 controllare, 2 senza dati)');
     var brainFill = host().querySelector('.sn-brain').innerHTML;
     ok((brainFill.match(/fill:var\(--crit\)/g) || []).length === 1 && (brainFill.match(/fill:var\(--warn\)/g) || []).length === 1 && host().querySelectorAll('.sn-brain .sn-tg.empty').length === 2, 'cervello: NPi destra rosso, Vm destra ambra, ONSD senza dato (tratteggiato)');
     ok(!!rowOf('ICP').querySelector('.sn-spark') && !rowOf('CPP medio meno CPPopt').querySelector('.sn-spark'), 'mini-curva solo dove ci sono almeno 3 punti');

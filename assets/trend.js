@@ -23,7 +23,7 @@
   function fmtT(t) { var iso = new Date(t).toISOString(); return 'G' + S.dayOf(iso.slice(0, 16)) + ' ' + iso.slice(11, 16); }
 
   /* freschezza del dato: scelta di progetto (impostabile), non soglia di letteratura */
-  var FRESH = { ghost: 6 * HR, gcs: 12 * HR, bis: 6 * HR, tcd: 24 * HR, co2rx: 24 * HR, hd: 24 * HR, onsd: 24 * HR, pvi: 72 * HR, wave: 24 * HR, til: 30 * HR };   // GHOST-CAP si rivaluta ogni 6 ore
+  var FRESH = { ghost: 12 * HR, gcs: 12 * HR, bis: 6 * HR, tcd: 24 * HR, co2rx: 24 * HR, hd: 24 * HR, onsd: 24 * HR, pvi: 72 * HR, wave: 24 * HR, til: 30 * HR };   // GHOST-CAP: rivalutazione ogni 6 ore, «dato vecchio» dopo 12 (due giri saltati)
 
   /* ---------- calcoli derivati ---------- */
   function gcsTotal(v) { if (v.e === undefined || v.m === undefined) return null; return v.e + (v.v === undefined ? 1 : v.v) + v.m; }
@@ -80,7 +80,7 @@
     ],
     onsd: [
       { id: 'onsd', t: 'ONSD · diametro della guaina del nervo ottico', ev: 'onsd', u: 'mm', y: [3, 8], tk: [3, 4, 5, 6, 7, 8], dec: 1, bands: [{ lo: 5, hi: 8, kind: 'warn' }], lines: [{ y: 5, label: '5,0', kind: 'warn' }], ref: 'cut-off classico > 5,0 mm, 3 mm dietro il globo (le soglie proposte vanno da 4,1 a 7,2); test di screening',
-        s: [{ n: 'destro', c: C.a, f: function (e) { return e.v.onsdR; }, flag: function (v) { return v > 5 ? 'warn' : null; } }, { n: 'sinistro', c: C.b, f: function (e) { return e.v.onsdL; }, flag: function (v) { return v > 5 ? 'warn' : null; } }] }
+        s: [{ n: 'destro', c: C.a, f: function (e) { return e.v.onsdR; }, flag: function (v) { return v > 5 ? 'crit' : null; } }, { n: 'sinistro', c: C.b, f: function (e) { return e.v.onsdL; }, flag: function (v) { return v > 5 ? 'crit' : null; } }] }
     ],
     pvi: [
       { id: 'pvi', t: 'PV index per misura', ev: 'pvi', u: 'mL', y: [0, 50], tk: [0, 10, 20, 26, 30, 40, 50], bands: [{ lo: 22.2, hi: 29.6, kind: 'gray' }], ref: 'adulto senza masse 25,9 ± 3,7 mL (fascia grigia); nessun cut-off clinico validato: si legge come tendenza',
@@ -239,7 +239,7 @@
     h += tile('ICP sopra soglia', 'dose', lastOf('hd', g('pcti')), '%', null, '% del tempo', 'hd', 0);
     h += tile('PV index', 'pvi', lastOf('pvi', g('pvi')), 'mL', null, '25,9 ± 3,7', 'pvi', 1);
     h += tile('P2/P1', 'p2p1', lastOf('wave', g('p2p1')), '', function (v) { return v >= 1.2 ? 'crit' : v >= 1 ? 'warn' : null; }, '< 1', 'wave', 2);
-    h += tile('ONSD (max)', 'onsd', lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; }), 'mm', function (v) { return v > 5 ? 'warn' : null; }, '≤ 5,0', 'onsd', 1);
+    h += tile('ONSD (max)', 'onsd', lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; }), 'mm', function (v) { return v > 5 ? 'crit' : null; }, '≤ 5,0', 'onsd', 1);
     h += tile('TIL Basic', 'til', lastOf('til', g('tilb')), '', null, '0–4 · giornaliero', 'til', 0);
     var vm = lastOf('tcd', g('vm'), function (e) { return e.v.vessel === 'ACM'; });
     h += tile('Vm ACM (ultima)', 'tcd_v', vm, 'cm/s', function (v) { return v >= 200 ? 'crit' : v >= 120 ? 'warn' : null; }, '< 120', 'tcd', 0);
@@ -282,13 +282,13 @@
     var cx = lastOf('co2rx', function (v) { return v.cox; });
     if (cx && cx.v < 0.25) add('info', 'CO2Rx mediano ' + nf(cx.v, 2) + ', sotto ≈ 0,25 (soglia di reattività alla CO2 conservata; indice esplorativo)', ['gritti2026', 'gritti2025'], 'co2rx', 'co2rx');
     var px = lastOf('hd', function (v) { return v.prx; });
-    if (px && px.v > 0.25) add('warn', 'PRx mediano ' + nf(px.v, 2) + ', sopra 0,25 (autoregolazione alterata; soglia da coorti di trauma cranico)', ['sorr2012', 'zeiler2018', 'stein2024'], 'prx', 'prx');
+    if (px && px.v > 0.25) add('crit', 'PRx mediano ' + nf(px.v, 2) + ', sopra 0,25 (autoregolazione alterata; soglia da coorti di trauma cranico)', ['sorr2012', 'zeiler2018', 'stein2024'], 'prx', 'prx');
     var lx = lastOf('hd', function (v) { return v.lax; });
     if (lx && lx.v > 0.25) add('info', 'LAx mediano ' + nf(lx.v, 2) + ' (indice a bassa risoluzione: per il LAx non ci sono soglie validate, la soglia 0,25 è del PRx, e il LAx discrimina l\'esito meno del PRx)', ['riemann2020', 'depreitere2014'], 'lax', 'lax');
     var dcp = lastOf('hd', function (v) { return (v.cpp !== undefined && v.cppopt !== undefined) ? v.cpp - v.cppopt : null; });
     if (dcp && dcp.v < -5) add('info', 'CPP medio ' + nf(-dcp.v, 0) + ' mmHg sotto il CPPopt (scendere sotto il CPPopt si associa a esito peggiore nelle coorti; uso come target non dimostrato)', ['bogli2025', 'aries2012', 'svedung2024'], 'prx', 'gap');
     var on = lastOf('onsd', function (v) { var a = [v.onsdR, v.onsdL].filter(function (x) { return x !== undefined; }); return a.length ? Math.max.apply(null, a) : null; });
-    if (on && on.v > 5) add('warn', 'ONSD ' + nf(on.v, 1) + ' mm, sopra 5,0 (cut-off classico): possibile ICP elevata; test di screening, da confermare con la misura invasiva se possibile', ['koziarz2019', 'aletreby2022', 'agrawal2020'], 'onsd', 'onsd');
+    if (on && on.v > 5) add('crit', 'ONSD ' + nf(on.v, 1) + ' mm, sopra 5,0 (cut-off classico): possibile ICP elevata; test di screening, da confermare con la misura invasiva se possibile', ['koziarz2019', 'aletreby2022', 'agrawal2020'], 'onsd', 'onsd');
     var ne = lastOf('tcd', function (v) { return nicp(v); }, function (e) { return e.v.vessel === 'ACM'; });
     if (ne && ne.v >= 20) add('info', 'ICP stimata dal Doppler ' + nf(ne.v, 0) + ' mmHg (formula di Czosnyka): è una stima con errore di ± 7–15 mmHg, utile per escludere più che per misurare', ['czosnyka1998', 'rasulo2022'], 'tcd_icp', 'nicp');
     var w21 = lastOf('wave', function (v) { return v.p2p1; });
