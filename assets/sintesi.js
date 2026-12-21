@@ -234,8 +234,8 @@
       '<section class="card sn-watch"><p class="eyebrow">Da guardare · regole del Cruscotto</p>' + strip(c) + '</section>' +
       '<p class="small sn-when">Le età dei dati sono rispetto all\'ultima misura inserita nel caso: l\'app non salva date di calendario.</p>' +
       '<div class="sn-layout"><div class="sn-col">' + card(B.pres) + card(B.aut) + card(B.oss) + '</div>' +
-      '<section class="card sn-brain"><h2>Dati per lato</h2><p class="small">Vista dall\'alto, fronte in alto. Schema, non anatomico.</p>' + brain(B) +
-      '<p class="small sn-cap">Sul cervello compaiono solo le misure che hanno un lato. Pressioni, autoregolazione, BIS ed ematochimica sono globali o di un solo punto e stanno nelle schede.</p></section>' +
+      '<section class="card sn-brain"><h2>Brain Overview</h2>' + brain(B) +
+      '<p class="small sn-cap">Schema visto dall\'alto, non anatomico. Sul cervello compaiono solo le misure che hanno un lato. Pressioni, autoregolazione, BIS ed ematochimica sono globali o di un solo punto e stanno nelle schede.</p></section>' +
       '<div class="sn-col">' + card(B.eeg) + card(B.clin) + card(B.dop) + '</div></div>' +
       '<section class="card sn-card sn-sys s-' + B.sis.lv + '"><header><h3>' + esc(B.sis.title) + '</h3><span class="pill ' + PILL[B.sis.lv] + '">' + LVT[B.sis.lv] + '</span></header>' + tiles(B.sis) + evidence(B.sis) + '</section>' +
       '<details class="sn-how small"><summary>Come leggere questa pagina</summary>' +
