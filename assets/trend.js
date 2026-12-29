@@ -94,7 +94,21 @@
     ],
     bis: [
       { id: 'bis', t: 'BIS', ev: 'bis', u: '', y: [0, 100], tk: [0, 20, 40, 60, 80, 100], lines: [{ y: 70, label: '70', kind: 'warn' }, { y: 56, label: '56', kind: 'ok' }], ref: '70 = soglia adeguata/inadeguata · 56 = mediana con RASS 0/−3 (studio su pazienti ventilati)',
-        s: [{ n: 'BIS', c: C.a, f: function (e) { return e.v.bis; } }] }
+        s: [{ n: 'BIS', c: C.a, f: function (e) { return e.v.bis; } }] },
+      { id: 'sr', t: 'Rapporto di soppressione', ev: 'eeg_sr', u: '%', y: [0, 100], tk: [0, 10, 50, 100], lines: [{ y: 10, label: '10', kind: 'warn' }], ref: 'dal monitor; sopra 10% = burst suppression nel tratto (soglia di progetto)',
+        s: [{ n: 'SR', c: C.b, f: function (e) { return e.v.sr; }, flag: function (v) { return v >= 10 ? 'warn' : null; } }] },
+      { id: 'sef', t: 'SEF95', ev: 'eeg_sef', u: 'Hz', y: [0, 30], tk: [0, 10, 20, 30], ref: 'frequenza sotto cui sta il 95% della potenza (monitor); sotto 8 Hz = delta-theta',
+        s: [{ n: 'SEF95', c: C.c, f: function (e) { return e.v.sef; } }] },
+      { id: 'adr', t: 'Rapporto alfa/delta', ev: 'eeg_qeeg', u: '', y: [0, 5], tk: [0, 1, 2, 3, 4, 5], dec: 2, tdec: 1, ref: 'dall\'EEG grezzo; si legge come variazione rispetto alla base del paziente: un calo oltre il 10% mantenuto è il segnale studiato per l\'ischemia tardiva dopo emorragia subaracnoidea',
+        s: [{ n: 'alfa/delta', c: C.d, f: function (e) { return e.v.adr; } }] },
+      { id: 'rav', t: 'Variabilità dell\'alfa relativa', ev: 'eeg_qeeg', u: 'punti %', y: [0, 20], tk: [0, 5, 10, 15, 20], ref: 'deviazione standard dell\'alfa relativa tra minuti; maggiore variabilità si associa a esito migliore nel trauma cranico (revisione sistematica)',
+        s: [{ n: 'variabilità', c: C.a, f: function (e) { return e.v.rav; } }] },
+      { id: 'rit', t: 'Ritmicità (epoche con attività regolare)', ev: 'eeg_find', u: '%', y: [0, 100], tk: [0, 25, 50, 75, 100], lines: [{ y: 30, label: '30', kind: 'warn' }], ref: 'sopra 30%: possibili crisi, ma anche alfa o fusi da sedativi e artefatti (soglia di progetto)',
+        s: [{ n: '% epoche ritmiche', c: C.b, f: function (e) { return e.v.rit; }, flag: function (v) { return v >= 30 ? 'warn' : null; } }] },
+      { id: 'asy', t: 'Asimmetria tra i lati', ev: 'eeg_asym', u: '%', y: [-100, 100], tk: [-100, -50, 0, 50, 100], lines: [{ y: 40, label: '40', kind: 'warn' }, { y: -40, label: '−40', kind: 'warn' }], ref: 'differenza di potenza sinistra − destra in % della somma (soglia di progetto)',
+        s: [{ n: 'asimmetria', c: C.c, f: function (e) { return e.v.asy; }, flag: function (v) { return Math.abs(v) >= 40 ? 'warn' : null; } }] },
+      { id: 'cont', t: 'Continuità del tracciato', ev: 'eeg_qeeg', u: '%', y: [0, 100], tk: [0, 25, 50, 75, 100], lines: [{ y: 80, label: '80', kind: 'warn' }], ref: 'quota di epoche con ampiezza ≥ 5 µV (soglia di progetto); un tracciato più continuo si associa a esito migliore nel trauma cranico',
+        s: [{ n: '% epoche continue', c: C.d, f: function (e) { return e.v.cont; }, flag: function (v) { return v < 80 ? 'warn' : null; } }] }
     ]
   };
 
@@ -248,6 +262,47 @@
   function renderTiles() { var h = tilesHtml(); $('#tr-tiles').innerHTML = h; var o = $('#ov-tiles'); if (o) o.innerHTML = h; }
 
 
+
+  /* ---------- EEG dal BIS: segnali dai riepiloghi del tratto (scheda EEG e riepiloghi orari salvati nel caso) ----------
+     v = riepilogo (bis, sr, sqi, sef, emg, bsd, adr, rav, rit, asy, cont); ctx.icp = ICP recente del caso, se c'è.
+     Le soglie sono scelte di progetto, salvo dove il testo cita lo studio: non sono cut-off validati sul BIS del cerebroleso. */
+  var EEGTH = { sr: 10, rit: 30, asy: 40, cont: 80, sef: 8, bsd: 10, deep: 40, light: 60, icp: 22 };
+  function eegFlags(v, ctx) {
+    var out = [], ic = ctx ? ctx.icp : null;
+    function add(sev, txt, refs, key, evk) { out.push({ sev: sev, txt: txt, refs: refs, ev: evk, key: key }); }
+    if (!v) return out;
+    var has = function (k) { return v[k] !== undefined && v[k] !== null && isFinite(v[k]); };
+    if (has('bis') && has('sr') && v.bis <= 5 && v.sr >= 90)
+      add('crit', 'BIS ' + nf(v.bis) + ' con soppressione ' + nf(v.sr) + '%: attività elettrica quasi assente. Se non c\'è una sedazione molto profonda cercata, pensare a danno cerebrale gravissimo; nella morte encefalica il BIS scende a 0 (56 pazienti in coma), ma non è diagnostico: serve l\'EEG e l\'accertamento', ['vivien2002', 'hirsch2021'], 'eeg_lo', 'eeg_sr');
+    else if (has('sr') && v.sr >= EEGTH.sr)
+      add('warn', 'Soppressione (SR) ' + nf(v.sr) + '%: burst suppression nel tratto. Se è il bersaglio di una terapia per ICP refrattaria (barbiturico, propofol), confrontala con la dose e con l\'ICP (con pentobarbital in bambini un SR 65–85% corrispondeva a 3–5 burst al minuto); se non lo è, pensare a sedazione eccessiva, ipotermia, ipoperfusione o danno diffuso e rivalutare il sedativo', ['tobias2008', 'musialowicz2010', 'hirsch2021'], 'eeg_sr', 'eeg_sr');
+    else if (has('bis') && v.bis < EEGTH.deep)
+      add('info', 'BIS ' + nf(v.bis) + ', sedazione profonda (sotto ' + EEGTH.deep + ', senza soppressione): se non serve per l\'ICP, valutare di ridurre il sedativo per poter rivedere la clinica; nel cerebroleso un BIS basso può dipendere anche dal danno e non solo dal farmaco', [], 'eeg_sed', 'bis');
+    else if (has('bis') && v.bis > EEGTH.light && ic !== null && ic !== undefined && ic > EEGTH.icp)
+      add('warn', 'BIS ' + nf(v.bis) + ' (sedazione superficiale) con ICP ' + nf(ic, 0) + ' mmHg, sopra ' + EEGTH.icp + ': sedazione e analgesia adeguate sono tra i primi passi della terapia dell\'ICP; valutare di approfondirle (un\'EMG alta fa sovrastimare il BIS)', ['carney2017', 'sibicc2019'], 'eeg_sed', 'bis');
+    if (has('rit') && v.rit >= EEGTH.rit)
+      add('warn', 'Attività ritmica regolare nel ' + nf(v.rit) + '% delle epoche: possibili crisi, ma anche alfa o fusi da sedativi e artefatti. Con il tracciato frontale non si conferma: eseguire un EEG standard o continuo (negli studi con pannelli di indici quantitativi la sensibilità per le crisi era 85–87%, la specificità 61–90%)', ['kang2019', 'swisher2015', 'gimson2021'], 'eeg_rit', 'eeg_find');
+    if (has('sef') && has('bsd') && v.sef <= EEGTH.sef && v.bsd >= EEGTH.bsd)
+      add('warn', 'SEF95 ' + nf(v.sef, 1) + ' Hz (delta-theta) con BIS molto variabile (DS ' + nf(v.bsd, 1) + '): quadro descritto nello stato epilettico non convulsivo in 15 comatosi (studio retrospettivo), ma compatibile anche con la sedazione; EEG per distinguere', ['hernandez2016'], 'eeg_nc', 'eeg_find');
+    if (has('asy') && Math.abs(v.asy) >= EEGTH.asy)
+      add('warn', 'Asimmetria tra i lati ' + nf(v.asy) + '% (' + (v.asy > 0 ? 'più potenza a sinistra' : 'più potenza a destra') + '): possibile lesione focale o differenza di posizionamento e qualità del segnale; confrontare con esame clinico, pupille e TC, e ricontrollare gli elettrodi', [], 'eeg_asy', 'eeg_asym');
+    if (has('cont') && v.cont < EEGTH.cont)
+      add('info', 'Tracciato discontinuo: solo il ' + nf(v.cont) + '% delle epoche ha ampiezza ≥ 5 µV. Un tracciato più continuo si associa a esito migliore nel trauma cranico (revisione sistematica, rischio di bias moderato-alto): verificare l\'effetto dei sedativi prima di attribuirlo al danno', ['verboom2026', 'tolonen2018'], 'eeg_cont', 'eeg_qeeg');
+    return out;
+  }
+  /* calo del rapporto alfa/delta: i valori più recenti (adr) sono tutti oltre il 10% sotto la base (mediana dei primi due).
+     Studiato con il cEEG completo nell'emorragia subaracnoidea (6 registrazioni consecutive da 1 minuto, sensibilità 100%, specificità 76% in 34 pazienti): qui è un adattamento ai riepiloghi orari */
+  function adrDrop(vals, n) {
+    n = n || 3; if (vals.length < n + 2) return null;
+    var base = (vals[0] + vals[1]) / 2, last = vals.slice(-n);
+    if (!(base > 0) || !last.every(function (x) { return x < 0.9 * base; })) return null;
+    return { base: base, now: last[last.length - 1], pct: 100 * (1 - last[last.length - 1] / base) };
+  }
+  function adrFlag(d) {
+    return { sev: 'warn', ev: 'eeg_qeeg', key: 'eeg_adr', refs: ['claassen2004', 'rosenthal2018', 'baang2022'],
+      txt: 'Rapporto alfa/delta calato del ' + nf(d.pct) + '% rispetto alla base (da ' + nf(d.base, 2) + ' a ' + nf(d.now, 2) + ') e mantenuto: è il segnale studiato per l\'ischemia cerebrale tardiva dopo emorragia subaracnoidea (giorni 3–14 circa). Sul frontale del BIS non è validato: valutare con esame clinico, Doppler transcranico e, se il dubbio resta, imaging di perfusione' };
+  }
+
   /* ---------- «da guardare oggi»: regole con soglie e fonti dalla letteratura (nessuna decisione automatica) ---------- */
   function alerts(k) { focus = k || null; try { return rules(); } finally { focus = null; } }
   function rules() {
@@ -295,6 +350,14 @@
     if (w21 && w21.v >= 1.2) add('info', 'P2/P1 mediano ' + nf(w21.v, 2) + ', da 1,2 in su: compliance intracranica ridotta secondo le soglie di studi con sensore non invasivo (esteso qui alla forma d\'onda invasiva)', ['ess2023', 'b4c2025', 'caldas2026'], 'p2p1', 'p2p1');
     var wf = lastOf('wave', function (v) { return v.fus; });
     if (wf && wf.v >= 50) add('info', 'Onda ICP arrotondata: P1 e P2 fusi in un\'unica cresta nel ' + nf(wf.v, 0) + '% dei blocchi (schema didattico: perdita critica di compliance)', [], 'p2p1', 'fus');
+    // EEG dal BIS: l'ultimo riepilogo (anche inserito a mano) e il calo del rapporto alfa/delta sui riepiloghi orari
+    var be = entries('bis').slice(-1)[0];
+    if (be) {
+      var ig = lastOf('ghost', function (v) { return v.icp; }), ih = lastOf('hd', function (v) { return v.icp; }), ii = ig && ih ? (ih.t > ig.t ? ih : ig) : (ig || ih), bt = S.parseT(be.t);
+      eegFlags(be.v, { icp: ii && Math.abs(ii.t - bt) <= 6 * HR ? ii.v : null }).forEach(function (f) { add(f.sev, f.txt, f.refs, f.ev, f.key); });
+      var dv = entries('bis').filter(function (e) { return e.v.adr !== undefined; }).map(function (e) { return e.v.adr; }), dd = adrDrop(dv, 3);
+      if (dd) { var af = adrFlag(dd); add(af.sev, af.txt, af.refs, af.ev, af.key); }
+    }
     var rank = { crit: 0, warn: 1, info: 2 };
     return out.sort(function (a, b) { return rank[a.sev] - rank[b.sev]; });
   }
@@ -322,7 +385,7 @@
     var v = e.v, o = [];
     if (e.k === 'ghost') { ['glu', 'hb', 'spo2', 'pao2', 'na', 'temp', 'rass', 'cpot', 'map', 'icp', 'paco2', 'etco2'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var cp = cpp(v); if (cp !== null) o.push('CPP ' + nf(cp)); }
     if (e.k === 'gcs') { var t = gcsTotal(v); if (t !== null) o.push('GCS ' + t + (v.tube ? 'T' : '') + ' (E' + v.e + ' V' + (v.tube ? 'T' : v.v) + ' M' + v.m + ')'); var gp = gcsP(v); if (gp !== null) o.push('GCS-P ' + gp); if (v.pupL) o.push('pupille ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupL] + ' / ' + ({ r: 'reattiva', n: 'non reattiva', u: '?' })[v.pupR] + ' (sx/dx)'); if (v.npiL !== undefined || v.npiR !== undefined) o.push('NPi ' + nf(v.npiL) + ' / ' + nf(v.npiR)); }
-    if (e.k === 'bis') { ['bis', 'sr', 'sqi'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); }
+    if (e.k === 'bis') { ['bis', 'sr', 'sqi', 'sef', 'emg', 'bsd', 'adr', 'rav', 'rit', 'asy', 'cont'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k], k === 'sef' || k === 'bsd' || k === 'rav' ? 1 : k === 'adr' ? 2 : 0)); }); if (v.dur !== undefined) o.push('riepilogo di ' + v.dur + ' min dalle ' + pad(Math.floor(v.ini / 60)) + ':' + pad(v.ini % 60)); }
     if (e.k === 'tcd') { o.push(v.vessel + ' ' + v.side); ['vs', 'vd', 'vm'].forEach(function (k) { if (v[k] !== undefined) o.push(S.NAMES[k] + ' ' + nf(v[k])); }); var p = pi(v); if (p !== null) o.push('PI ' + nf(p, 2)); if (v.map !== undefined) o.push('MAP ' + nf(v.map, 0)); var ni = nicp(v); if (ni !== null) o.push('ICP stimata ' + nf(ni, 0) + ' mmHg'); }
     if ((e.k === 'hd' || e.k === 'co2rx') && v.ini !== undefined) o.push('giornata, dalle ' + pad(Math.floor(v.ini / 60)) + ':' + pad(v.ini % 60));
     if (e.k === 'co2rx') { o.push('CO2Rx ' + nf(v.cox, 2)); if (v.coxp !== undefined) o.push('tempo ≥ 0,25: ' + nf(v.coxp, 0) + '%'); if (v.icp !== undefined) o.push('ICP medio ' + nf(v.icp, 1)); if (v.etco2 !== undefined) o.push('EtCO2 medio ' + nf(v.etco2, 1)); if (v.dur !== undefined) o.push(nf(v.dur / 60, 1) + ' h'); }
@@ -340,7 +403,7 @@
     if (!showAll) es = es.slice(0, 40);
     host.innerHTML = '<div class="reg-h"><h4>Registro delle misure (' + n + ')</h4>' + (n > 40 ? '<button class="btn" id="reg-more">' + (showAll ? 'Mostra le ultime 40' : 'Mostra tutte') + '</button>' : '') + '</div>' +
       '<div class="reg-w"><table class="reg"><thead><tr><th>Giornata e ora</th><th>Tipo</th><th>Valori</th><th>Chi</th><th></th></tr></thead><tbody>' +
-      es.map(function (e) { return '<tr><td class="mono">' + fmtT(S.parseT(e.t)) + '</td><td>' + KN[e.k] + '</td><td>' + summ(e) + '</td><td class="mono">' + (e.o || '') + '</td><td class="act">' + (FORMS[e.k] ? '<button class="lnk" data-edit="' + e.id + '">Modifica</button>' : '') + '<button class="lnk del" data-del="' + e.id + '">Elimina</button></td></tr>'; }).join('') +
+      es.map(function (e) { return '<tr><td class="mono">' + fmtT(S.parseT(e.t)) + '</td><td>' + KN[e.k] + '</td><td>' + summ(e) + '</td><td class="mono">' + (e.o || '') + '</td><td class="act">' + (FORMS[e.k] && !(e.k === 'bis' && e.v.dur !== undefined) ? '<button class="lnk" data-edit="' + e.id + '">Modifica</button>' : '') + '<button class="lnk del" data-del="' + e.id + '">Elimina</button></td></tr>'; }).join('') +
       '</tbody></table></div>';
     var m = $('#reg-more'); if (m) m.onclick = function () { showAll = !showAll; renderRegistry(); };
   }
@@ -401,7 +464,7 @@
     var m = $('#f-msg'); if (m) m.textContent = was ? 'Modifica salvata.' : 'Misura aggiunta.';
   }
   function startEdit(id) {
-    var c = S.cur(), e = c.entries.filter(function (x) { return x.id === id; })[0]; if (!e || !FORMS[e.k]) return;
+    var c = S.cur(), e = c.entries.filter(function (x) { return x.id === id; })[0]; if (!e || !FORMS[e.k] || (e.k === 'bis' && e.v.dur !== undefined)) return;
     editing = id; kind = e.k; renderForm();
     $('#f-d').value = S.dayOf(e.t); $('#f-h').value = S.hmOf(e.t);
     Object.keys(e.v).forEach(function (k) {
@@ -458,7 +521,7 @@
   }
 
   function renderAll() { if (shown !== S.state().current) { shown = S.state().current; editing = null; delArmed = false; } renderBar(); renderTiles(); renderOverview(); renderForm(); buildCharts(); renderRegistry(); $('#tr-empty').hidden = !!(S.cur() && S.cur().entries.length); }
-  BT.trend = { setKind: function (k) { if (FORMS[k]) { kind = k; editing = null; if (S.cur()) renderForm(); } }, alerts: alerts, fresh: FRESH, ago: ago, overview: renderOverview, render: renderAll, redraw: drawAll, gcsTotal: gcsTotal, gcsP: gcsP, cpp: cpp, pi: pi, lrPoints: lrPoints, panels: PANELS };
+  BT.trend = { eegFlags: eegFlags, adrDrop: adrDrop, adrFlag: adrFlag, EEGTH: EEGTH, setKind: function (k) { if (FORMS[k]) { kind = k; editing = null; if (S.cur()) renderForm(); } }, alerts: alerts, fresh: FRESH, ago: ago, overview: renderOverview, render: renderAll, redraw: drawAll, gcsTotal: gcsTotal, gcsP: gcsP, cpp: cpp, pi: pi, lrPoints: lrPoints, panels: PANELS };
   BT.initTrend = function () {
     bind(); renderAll();
   };

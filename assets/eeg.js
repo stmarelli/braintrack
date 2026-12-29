@@ -2,7 +2,8 @@
    Il monitor esporta su chiavetta due tipi di dati:
    - «Live Data»: tendenze al secondo (.spa), EEG grezzo (.r4a a 4 canali o .r2a a 2) e la sua intestazione (.h_a);
    - «History Data»: una riga al minuto per molte registrazioni (.spa), con l'elenco degli avvii nel registro (.m_a). Non contiene EEG.
-   Dai dati grezzi di un canale l'app calcola la densitometria spettrale (DSA) e ne descrive il quadro. Tutto resta nel browser: nulla viene salvato.
+   Dai dati grezzi l'app calcola indici quantitativi dell'EEG (rapporto alfa/delta e sua variabilità, ampiezza, ritmicità, asimmetria), li affianca ai numeri del
+   monitor, segnala i quadri da guardare e, a richiesta, salva nel caso un riepilogo orario (che compare in Trend, Da guardare e Sintesi). Il resto resta nel browser.
    Il formato dei file non è documentato dal produttore: è stato ricavato dai file stessi e, per l'EEG grezzo, dal lettore
    pubblico Tiakat/intraop-eeg-pipeline (GitHub). */
 (function () {
@@ -31,18 +32,28 @@
     vivien2002: { pmid: '11967595', doi: '10.1007/s00134-002-1219-4', lab: 'Vivien 2002', cit: 'Vivien B, et al. Detection of brain death onset using the bispectral index in severely comatose patients. Intensive Care Med 2002;28(4):419-25.' },
     claassen2004: { pmid: '15546778', doi: '10.1016/j.clinph.2004.06.017', lab: 'Claassen 2004', cit: 'Claassen J, et al. Quantitative continuous EEG for detecting delayed cerebral ischemia in patients with poor-grade subarachnoid hemorrhage. Clin Neurophysiol 2004;115(12):2699-710.' },
     rosenthal2018: { pmid: '29659050', doi: '10.1002/ana.25232', lab: 'Rosenthal 2018', cit: 'Rosenthal ES, et al. Continuous electroencephalography predicts delayed cerebral ischemia after subarachnoid hemorrhage: A prospective study of diagnostic accuracy. Ann Neurol 2018;83(5):958-969.' },
+    kang2019: { pmid: '30788707', doi: '10.1007/s12028-019-00673-z', lab: 'Kang 2019', cit: 'Kang JH, et al. A Trial of Real-Time Electrographic Seizure Detection by Neuro-ICU Nurses Using a Panel of Quantitative EEG Trends. Neurocrit Care 2019;31(2):312-320.' },
+    swisher2015: { pmid: '26241242', doi: '10.1097/WNP.0000000000000144', lab: 'Swisher 2015', cit: 'Swisher CB, et al. Diagnostic Accuracy of Electrographic Seizure Detection by Neurophysiologists and Non-Neurophysiologists in the Adult ICU Using a Panel of Quantitative EEG Trends. J Clin Neurophysiol 2015;32(4):324-30.' },
+    baang2022: { pmid: '34510093', doi: '10.1097/WNP.0000000000000754', lab: 'Baang 2022', cit: 'Baang HY, et al. The Utility of Quantitative EEG in Detecting Delayed Cerebral Ischemia After Aneurysmal Subarachnoid Hemorrhage. J Clin Neurophysiol 2022;39(3):207-215.' },
+    tolonen2018: { pmid: '29172703', doi: '10.1177/1550059417742232', lab: 'Tolonen 2018', cit: 'Tolonen A, et al. Quantitative EEG Parameters for Prediction of Outcome in Severe Traumatic Brain Injury: Development Study. Clin EEG Neurosci 2018;49(4):248-257.' },
+    verboom2026: { pmid: '41048039', doi: '10.1177/08977151251381351', lab: 'Verboom 2026', cit: 'Verboom M, et al. Prognostic Value of Electroencephalography in Critically Ill Adult Patients with Traumatic Brain Injury: A Systematic Review. J Neurotrauma 2026;43(1-2):13-34.' },
+    herman2015: { pmid: '25626778', doi: '10.1097/WNP.0000000000000166', lab: 'Herman 2015', cit: 'Herman ST, et al. Consensus statement on continuous EEG in critically ill adults and children, part I: indications. J Clin Neurophysiol 2015;32(2):87-95.' },
     hirsch2021: { pmid: '33475321', doi: '10.1097/WNP.0000000000000806', lab: 'Hirsch 2021 (ACNS)', cit: 'Hirsch LJ, et al. American Clinical Neurophysiology Society\'s Standardized Critical Care EEG Terminology: 2021 Version. J Clin Neurophysiol 2021;38(1):1-29.' }
   });
-  Object.assign(BT.EVNAMES, { eeg_dsa: 'DSA (densitometria spettrale)', eeg_sef: 'SEF95 e bande di frequenza', eeg_sr: 'Soppressione (SR)', eeg_asym: 'Asimmetria tra i lati' });
+  Object.assign(BT.EVNAMES, { eeg_qeeg: 'Indici dall\'EEG grezzo', eeg_find: 'Segnali da guardare (EEG)', eeg_sef: 'SEF95 e bande di frequenza', eeg_sr: 'Soppressione (SR)', eeg_asym: 'Asimmetria tra i lati' });
   Object.assign(BT.EV, {
-    eeg_dsa: [
-      { k: 'Misurazione', t: 'Densitometria calcolata da BrainTrack sull\'EEG grezzo di un canale con il metodo multitaper, su tratti di 3 secondi con 0,5 s di sovrapposizione (come nell\'articolo di riferimento); 5 finestre sinusoidali. Potenza in dB (µV²/Hz), scala fissa da −25 a 10 dB per confrontare registrazioni diverse. I tratti con ampiezza oltre 200 µV, saturati o piatti restano in bianco. Può differire dalla DSA del monitor.', r: ['purdon2015', 'prerau2017'] },
-      { k: 'Scelta di progetto', t: 'Il titolo sopra il grafico descrive lo spettro medio del tratto visibile: «soppressione» se il SR mediano del monitor è almeno 10%; «onde lente e delta» se fanno almeno metà della potenza fino a 20 Hz; «alfa o fusi» se tra 8 e 16 Hz c\'è un picco di almeno 3 dB sopra l\'andamento di fondo. Criteri scelti per l\'app, non validati: la descrizione va confermata sul grafico e sul tracciato del monitor.', r: [] },
-      { k: 'Evidenza e limiti', t: 'Le firme spettrali dipendono dal farmaco e sono descritte in anestesia: nel cerebroleso possono essere alterate, e la densitometria va letta sapendo cosa è in infusione.', r: ['purdon2015'] },
-      { k: 'Evidenza e limiti', t: 'In 15 pazienti in coma con stato epilettico non convulsivo la DSA del BIS bilaterale mostrava toni rossi continui o intermittenti, SEF in banda delta-theta, con o senza asimmetria e BIS molto variabile, diversamente dalla sedazione profonda. Studio retrospettivo: non è un criterio diagnostico.', r: ['hernandez2016'] },
-      { k: 'Evidenza e limiti', t: 'Il calo del rapporto alfa/delta come segnale di ischemia cerebrale ritardata dopo ESA è stato studiato sul cEEG completo (9 casi su 34 pazienti; poi studio prospettico), non sulle derivazioni frontali del BIS: le percentuali per banda sotto il titolo sono solo descrittive.', r: ['claassen2004', 'rosenthal2018'] },
-      { k: 'Evidenza e limiti', t: 'Guardare sempre il tracciato sul monitor: in un caso di stato epilettico non convulsivo ricorrente punte e punta-onda erano visibili nell\'EEG grezzo mentre BIS e SR restavano invariati.', r: ['ntahe2018'] },
-      { k: 'Evidenza e limiti', t: 'Quattro derivazioni frontali non esplorano il resto della corteccia: un tracciato senza anomalie non esclude crisi né ischemia. L\'EEG standard o continuo resta il riferimento.', r: ['gimson2021', 'musialowicz2010'] }
+    eeg_qeeg: [
+      { k: 'Misurazione', t: 'Calcolati da BrainTrack sull\'EEG grezzo di ogni canale, a epoche di 10 s (4 finestre di Hann di 4 s). Rapporto alfa/delta: potenza 8–13 Hz diviso potenza 1–4 Hz. Alfa relativa: alfa sulla potenza 1–20 Hz; variabilità = deviazione standard tra le mediane al minuto. Ampiezza: EEG filtrato 2–15 Hz, picco-picco al secondo, margine inferiore e superiore (10° e 90° percentile) per epoca, come nell\'EEG integrato in ampiezza. Ritmicità: quota della potenza 1–20 Hz concentrata entro ± 1 Hz attorno al picco tra 5 e 15 Hz (la finestra parte da 4 Hz per non contare il delta). Asimmetria: (potenza sinistra − destra) / somma, in %. Le finestre con saturazione, segnale piatto o oltre 200 µV si scartano.', r: ['hirsch2021'] },
+      { k: 'Scelta di progetto', t: 'Epoca ritmica se la concentrazione è ≥ 0,5; epoca continua se il margine inferiore è ≥ 5 µV; avviso di ritmicità se ≥ 30% delle epoche sono ritmiche; avviso di asimmetria da 40% in su; calo dell\'alfa/delta se gli ultimi valori sono oltre il 10% sotto la base (mediana dei primi due). Sono soglie dell\'app, non cut-off validati sul BIS: servono a dire «guarda meglio», non a diagnosticare. La ritmicità non vede il delta ritmico.', r: [] },
+      { k: 'Evidenza e limiti', t: 'Ischemia tardiva dopo emorragia subaracnoidea: con il cEEG completo il rapporto alfa/delta era il parametro più associato (calo mediano del 24% nei pazienti con ischemia contro un aumento del 3% negli altri; 6 registrazioni consecutive con calo > 10%: sensibilità 100%, specificità 76%, 34 pazienti); lo studio prospettico successivo ha confermato il ruolo del cEEG. Sulle sole derivazioni frontali del BIS non è validato.', r: ['claassen2004', 'rosenthal2018', 'baang2022'] },
+      { k: 'Evidenza e limiti', t: 'Trauma cranico grave: potenza alfa (AUC 0,87) e variabilità della potenza theta veloce relativa (AUC 0,84) predicevano l\'esito in 28 pazienti. La revisione sistematica 2026 (27 studi, rischio di bias moderato-alto) trova che maggiore variabilità dell\'alfa, tracciato più continuo, reattività e sonno predicono esito migliore; crisi e scariche epilettiformi non sono associate in modo coerente.', r: ['tolonen2018', 'verboom2026'] },
+      { k: 'Evidenza e limiti', t: 'Crisi: un pannello di indici quantitativi (ritmicità, ampiezza integrata, asimmetria, spettro) ha dato sensibilità 85–87% e specificità 61–90% anche a personale non neurofisiologo, ma gli autori concludono che non basta da solo: serve il tracciato. Con il BIS i dati sono soprattutto casi clinici.', r: ['swisher2015', 'kang2019', 'gimson2021'] },
+      { k: 'Evidenza e limiti', t: 'Solo derivazioni frontali, nessuno stimolo né reattività: un quadro tranquillo non esclude crisi o ischemia altrove. L\'EEG standard o continuo resta il riferimento.', r: ['herman2015'] }
+    ],
+    eeg_find: [
+      { k: 'Scelta di progetto', t: 'Gli avvisi sono calcolati sul tratto visibile (e, per l\'alfa/delta, sull\'intera registrazione) con le stesse regole di «Da guardare» in Trend. Ogni voce indica il sospetto e che cosa considerare; nessuna decisione è automatica.', r: [] },
+      { k: 'Sedazione e ICP', t: 'Sedazione e analgesia adeguate sono tra i primi passi della terapia dell\'ICP; il coma farmacologico (barbiturico, propofol) è un gradino successivo. Il BIS e il rapporto di soppressione aiutano a non andare oltre il bersaglio: con propofol nello stato epilettico refrattario SR e BIS seguivano la frequenza dei burst, con pentobarbital in 7 bambini un SR 65–85% corrispondeva a 3–5 burst al minuto (studi piccoli). Nel cerebroleso non esiste un cut-off validato del BIS: il bersaglio lo fissa il protocollo.', r: ['carney2017', 'sibicc2019', 'musialowicz2010', 'tobias2008'] },
+      { k: 'Evidenza e limiti', t: 'Sensibilità per le crisi degli indici quantitativi 85–87% (specificità 61–90%) in studi con EEG completo; con il solo BIS i dati sono casi clinici. Un avviso è una ragione per fare un EEG, non una diagnosi; un tracciato senza avvisi non esclude crisi.', r: ['swisher2015', 'kang2019', 'gimson2021'] }
     ],
     eeg_sef: [
       { k: 'Misurazione', t: 'SEF95: frequenza sotto cui sta il 95% della potenza. È il valore calcolato dal monitor, con un metodo non documentato.', r: ['purdon2015'] }
@@ -57,6 +68,8 @@
       { k: 'Scelta di progetto', t: 'Indice di asimmetria del monitor. Nei file di prova coincide con la quota di potenza totale del lato sinistro (canali 1–2): 50 = lati uguali, sopra 50 più potenza a sinistra. Definizione ricavata dai file, non dal manuale: confrontala con il monitor. Nessuna soglia validata per il danno cerebrale acuto.', r: [] }
     ]
   });
+
+  BT.EV.bis = (BT.EV.bis || []).concat([{ k: 'Riepilogo dal monitor', t: 'Salvando dalla scheda EEG (BIS) un riepilogo orario compaiono anche SEF95, EMG, variabilità del BIS, rapporto alfa/delta, variabilità dell\'alfa, ritmicità, asimmetria e continuità, con i relativi avvisi in «Da guardare».', r: ['kang2019', 'claassen2004', 'verboom2026'] }]);
 
   /* ---------- lettura dei file ---------- */
   function eachLine(text, fn) {
@@ -183,100 +196,126 @@
       }
     }
   }
-  /* densitometria di un canale: metodo multitaper (5 finestre sinusoidali) su tratti di 3 s con 0,5 s di sovrapposizione */
-  var DSA_COLS = 1800, FMAX = 30, TAPERS = 5;
-  function dsaPlan(eeg) {
-    var L = Math.round(3 * eeg.fs), N = 1; while (N < L) N <<= 1;
-    var step = Math.round(2.5 * eeg.fs), nep = eeg.n >= L ? Math.floor((eeg.n - L) / step) + 1 : 0, k = Math.max(1, Math.ceil(nep / DSA_COLS)), ncol = Math.ceil(nep / k), df = eeg.fs / N, nb = Math.floor(FMAX / df) + 1;
-    var p = { L: L, N: N, step: step, nep: nep, k: k, ncol: ncol, df: df, nb: nb, pow: new Float32Array(ncol * nb), cnt: new Uint16Array(ncol), tap: [], x: new Float64Array(L), re: new Float64Array(N), im: new Float64Array(N) };
-    for (var q = 1; q <= TAPERS; q++) { var w = new Float64Array(L); for (var i = 0; i < L; i++) w[i] = Math.sqrt(2 / (L + 1)) * Math.sin(Math.PI * q * (i + 1) / (L + 1)); p.tap.push(w); }
-    return p;
+  /* ---------- indici dall'EEG grezzo ----------
+     Epoche di 10 s; in ognuna 4 finestre di Hann di 4 s (passo 2 s). Per ogni canale: potenza nelle bande delta 1–4, theta 4–8, alfa 8–13 e beta 13–20 Hz;
+     ampiezza dell'EEG filtrato 2–15 Hz (picco-picco al secondo: margine inferiore e superiore, come nell'EEG integrato in ampiezza);
+     ritmicità = quota della potenza 1–20 Hz concentrata entro ± 1 Hz (da 4 Hz in su, per non contare il delta) attorno al picco tra 5 e 15 Hz.
+     Le finestre con saturazione, segnale piatto o oltre 200 µV si scartano; un'epoca vale se ne restano almeno 2 su 4. Soglie: scelte di progetto, non validate. */
+  var QSTEP = 10, QWIN = 4, QHOP = 2, QRHY = 0.5, QAEEG = 5;
+  function biquad(hp, f0, fs) {                      // filtro di 2° ordine (Butterworth), cascata passa-alto + passa-basso
+    var w = 2 * Math.PI * f0 / fs, cs = Math.cos(w), al = Math.sin(w) / (2 * Math.SQRT1_2), a0 = 1 + al, b0 = (hp ? (1 + cs) : (1 - cs)) / 2 / a0, b1 = (hp ? -(1 + cs) : (1 - cs)) / a0;
+    return { b0: b0, b1: b1, b2: b0, a1: -2 * cs / a0, a2: (1 - al) / a0, x1: 0, x2: 0, y1: 0, y2: 0 };
   }
-  /* un tratto: toglie la retta di tendenza, scarta saturazioni, segnale piatto e ampiezze oltre 200 µV */
-  function dsaEpoch(eeg, p, c, e) {
-    var L = p.L, s0 = e * p.step, nch = eeg.nch, d = eeg.data, g = eeg.gain[c], off = eeg.off[c], x = p.x, re = p.re, im = p.im, i, q, v, sum = 0, sxy = 0, tm = (L - 1) / 2, first = d[s0 * nch + c], flat = true;
-    for (i = 0; i < L; i++) { v = d[(s0 + i) * nch + c]; if (v >= 32767 || v <= -32768) return false; if (v !== first) flat = false; v = (v - off) * g; x[i] = v; sum += v; sxy += (i - tm) * v; }
-    if (flat) return false;
-    var mean = sum / L, slope = sxy / (L * (L * L - 1) / 12);
-    for (i = 0; i < L; i++) { v = x[i] - mean - slope * (i - tm); if (v > 200 || v < -200) return false; x[i] = v; }
-    var col = Math.floor(e / p.k), base = col * p.nb, sc = 2 / (eeg.fs * TAPERS);
-    for (q = 0; q < TAPERS; q++) {
-      var w = p.tap[q];
-      for (i = 0; i < p.N; i++) { re[i] = i < L ? x[i] * w[i] : 0; im[i] = 0; }
-      fft(re, im);
-      for (i = 0; i < p.nb; i++) p.pow[base + i] += (re[i] * re[i] + im[i] * im[i]) * sc;
-    }
-    p.cnt[col]++;
-    return true;
-  }
-  function dsaFinish(rec, p) {
-    var nb = p.nb, ncol = p.ncol, j, b, good = 0, sample = [];
-    var out = { ncol: ncol, nb: nb, df: p.df, pow: p.pow, cnt: p.cnt, a: new Float64Array(ncol), b: new Float64Array(ncol), nep: p.nep };
-    for (j = 0; j < ncol; j++) {
-      var n = p.cnt[j], base = j * nb;
-      out.a[j] = tOfSample(rec, j * p.k * p.step + (p.L - p.step) / 2); out.b[j] = tOfSample(rec, Math.min(p.nep, (j + 1) * p.k) * p.step + (p.L - p.step) / 2);
-      good += n;
-      for (b = 0; b < nb; b++) p.pow[base + b] = n ? p.pow[base + b] / n : NaN;
-      if (n) for (b = 2; b < nb; b += 4) sample.push(10 * Math.log10(p.pow[base + b] + 1e-12));
-    }
-    out.rej = p.nep ? 100 * (1 - good / p.nep) : NaN;
-    var lo = quant(sample, 0.05), hi = quant(sample, 0.99);
-    out.auto = fin(lo) ? [Math.floor(lo), Math.ceil(Math.max(hi, lo + 10))] : [-25, 10];
-    return out;
-  }
-  function dsaSync(rec, c) { var p = dsaPlan(rec.eeg); for (var e = 0; e < p.nep; e++) dsaEpoch(rec.eeg, p, c || 0, e); return dsaFinish(rec, p); }
+  function bq(f, x) { var y = f.b0 * x + f.b1 * f.x1 + f.b2 * f.x2 - f.a1 * f.y1 - f.a2 * f.y2; f.x2 = f.x1; f.x1 = x; f.y2 = f.y1; f.y1 = y; return y; }
   function tick() { return new Promise(function (ok) { setTimeout(ok, 0); }); }
-  async function dsaAsync(rec, c, progress, stop) {
-    var p = dsaPlan(rec.eeg), last = Date.now();
-    for (var e = 0; e < p.nep; e++) {
-      dsaEpoch(rec.eeg, p, c, e);
-      if (e % 32 === 0 && Date.now() - last > 60) { progress(e / p.nep); await tick(); if (stop()) return null; last = Date.now(); }
+  function nanArr(n) { return new Float32Array(n).fill(NaN); }
+  async function qChannel(eeg, c, progress, stop) {
+    var fs = eeg.fs, nch = eeg.nch, d = eeg.data, g = eeg.gain[c], off = eeg.off[c], L = Math.round(QWIN * fs), N = 1, i, e, w, k, j, sec;
+    while (N < L) N <<= 1;
+    var df = fs / N, k1 = Math.ceil(1 / df - 1e-9), k2 = Math.floor(20 / df + 1e-9), kr1 = Math.ceil(5 / df - 1e-9), kt = Math.ceil(4 / df - 1e-9), kr2 = Math.floor(15 / df + 1e-9), hw = Math.round(1 / df);
+    var E = Math.round(QSTEP * fs), ne = Math.floor(eeg.n / E), hop = Math.round(QHOP * fs), nw = Math.floor((E - L) / hop) + 1;
+    var o = { ok: new Uint8Array(ne), pd: nanArr(ne), pth: nanArr(ne), pa: nanArr(ne), pb: nanArr(ne), rhy: nanArr(ne), lo: nanArr(ne), hi: nanArr(ne) };
+    var hann = new Float64Array(L); for (i = 0; i < L; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (L - 1));
+    var hp = biquad(true, 2, fs), lp = biquad(false, 15, fs), x = new Float64Array(L), re = new Float64Array(N), im = new Float64Array(N), psd = new Float64Array(k2 + 1), xf = new Float64Array(E), p2 = new Float64Array(QSTEP), last = Date.now();
+    for (e = 0; e < ne; e++) {
+      var s0 = e * E;
+      for (i = 0; i < E; i++) xf[i] = bq(lp, bq(hp, (d[(s0 + i) * nch + c] - off) * g));      // il filtro scorre senza interruzioni, anche sulle epoche scartate
+      psd.fill(0); var na = 0;
+      for (w = 0; w < nw; w++) {
+        var ws = s0 + w * hop, sum = 0, sxy = 0, tm = (L - 1) / 2, first = d[ws * nch + c], flat = true, bad = false, v;
+        for (i = 0; i < L; i++) { v = d[(ws + i) * nch + c]; if (v >= 32767 || v <= -32768) { bad = true; break; } if (v !== first) flat = false; v = (v - off) * g; x[i] = v; sum += v; sxy += (i - tm) * v; }
+        if (bad || flat) continue;
+        var mean = sum / L, slope = sxy / (L * (L * L - 1) / 12);
+        for (i = 0; i < L; i++) { v = x[i] - mean - slope * (i - tm); if (v > 200 || v < -200) { bad = true; break; } x[i] = v; }
+        if (bad) continue;
+        for (i = 0; i < N; i++) { re[i] = i < L ? x[i] * hann[i] : 0; im[i] = 0; }
+        fft(re, im);
+        for (k = k1; k <= k2; k++) psd[k] += re[k] * re[k] + im[k] * im[k];
+        na++;
+      }
+      if (na >= 2) {
+        var pd = 0, pth = 0, pa = 0, pb = 0, pt;
+        for (k = k1; k <= k2; k++) { var f = k * df, sp = psd[k] / na; if (f < 4) pd += sp; else if (f < 8) pth += sp; else if (f < 13) pa += sp; else pb += sp; }
+        pt = pd + pth + pa + pb;
+        if (pt > 0) {
+          var best = 0;
+          for (k = kr1; k <= kr2; k++) { var sm = 0; for (j = Math.max(kt, k - hw); j <= Math.min(k2, k + hw); j++) sm += psd[j]; if (sm > best) best = sm; }
+          for (sec = 0; sec < QSTEP; sec++) { var mn = Infinity, mx = -Infinity; for (i = sec * fs; i < (sec + 1) * fs; i++) { if (xf[i] < mn) mn = xf[i]; if (xf[i] > mx) mx = xf[i]; } p2[sec] = mx - mn; }
+          o.ok[e] = 1; o.pd[e] = pd; o.pth[e] = pth; o.pa[e] = pa; o.pb[e] = pb; o.rhy[e] = best / na / pt; o.lo[e] = quant(p2, 0.1); o.hi[e] = quant(p2, 0.9);
+        }
+      }
+      if (e % 40 === 0 && Date.now() - last > 60) { progress(c, e / ne); await tick(); if (stop()) return null; last = Date.now(); }
     }
-    return dsaFinish(rec, p);
+    return o;
   }
-
-  /* spettro medio del tratto [a, b): bande, voltaggio e picco alfa o fusi sopra l'andamento di fondo */
-  var BANDS = [['lente e delta', 0.5, 4], ['theta', 4, 8], ['alfa', 8, 13], ['beta', 13, 20.01]];
-  function describe(d, a, b) {
-    var nb = d.nb, sp = new Float64Array(nb), n = 0, all = 0, i, j;
-    for (j = 0; j < d.ncol; j++) { var t = (d.a[j] + d.b[j]) / 2; if (t < a || t >= b) continue; all++; if (!d.cnt[j]) continue; n++; for (i = 0; i < nb; i++) sp[i] += d.pow[j * nb + i]; }
-    var r = { n: n, rej: all ? 100 * (all - n) / all : NaN, low: false, band: [], peak: null };
-    if (!n) return r;
-    for (i = 0; i < nb; i++) sp[i] /= n;
-    var lo = Math.ceil(0.5 / d.df), hi = Math.min(nb - 1, Math.floor(20 / d.df)), tot = 0;
-    for (i = lo; i <= hi; i++) tot += sp[i];
-    r.low = !(tot * d.df >= 4);                    // sotto 2 µV efficaci
-    r.band = BANDS.map(function (bd) { var s = 0; for (var k = lo; k <= hi; k++) if (k * d.df >= bd[1] && k * d.df < bd[2]) s += sp[k]; return 100 * s / tot; });
-    function db(k) { return 10 * Math.log10(sp[k] + 1e-12); }
-    function meanDb(f1, f2) { var s = 0, m = 0; for (var k = Math.ceil(f1 / d.df); k <= Math.floor(f2 / d.df); k++) { s += db(k); m++; } return s / m; }
-    var y1 = meanDb(5, 7), y2 = meanDb(17, 20), best = -Infinity, fp = null;   // fondo: retta in dB su log(frequenza) tra 6 e 18,5 Hz
-    for (i = Math.ceil(8 / d.df); i <= Math.floor(16 / d.df); i++) { var ex = db(i) - (y1 + (y2 - y1) * Math.log(i * d.df / 6) / Math.log(18.5 / 6)); if (ex > best) { best = ex; fp = i * d.df; } }
-    r.peak = !r.low && best >= 3 ? fp : null;
-    return r;
+  async function qeegAsync(rec, progress, stop) {
+    var eeg = rec.eeg, E = Math.round(QSTEP * eeg.fs), ne = Math.floor(eeg.n / E), ch = [], c, e;
+    for (c = 0; c < eeg.nch; c++) {
+      var o = await qChannel(eeg, c, function (cc, f) { progress((cc + f) / eeg.nch); }, stop);
+      if (!o) return null; ch.push(o);
+    }
+    var t = new Float64Array(ne); for (e = 0; e < ne; e++) t[e] = tOfSample(rec, e * E);
+    return { step: QSTEP, ne: ne, t: t, nch: eeg.nch, ch: ch, side: [null, null], asy: null };
   }
-  function headline(r, sr) {
-    if (!r.n) return 'nessun dato utilizzabile in questo tratto';
-    if (fin(sr) && sr >= 10) return 'soppressione presente (SR mediano ' + nf(sr) + '%)';
-    if (r.low) return 'voltaggio molto basso (meno di 2 µV efficaci)';
-    var pk = r.peak ? 'attività a ' + nf(r.peak) + ' Hz (alfa o fusi)' : '';
-    if (r.band[0] >= 50) return 'onde lente e delta' + (pk ? ' con ' + pk : ', senza picco alfa o fusi');
-    return pk || 'attività distribuita, senza una banda prevalente';
+  /* un lato = media dei suoi canali validi (4 canali: 1–2 sinistra, 3–4 destra; con 2 canali un solo lato) */
+  function qSide(rec, s) {
+    var q = rec.q; if (!q) return null; if (q.side[s]) return q.side[s];
+    var idx = q.nch === 4 ? (s ? [2, 3] : [0, 1]) : (s ? [] : q.ch.map(function (_, i) { return i; }));
+    if (!idx.length) return null;
+    var n = q.ne, o = { ok: new Uint8Array(n), adr: nanArr(n), ra: nanArr(n), rhy: nanArr(n), lo: nanArr(n), hi: nanArr(n), pt: nanArr(n) }, e;
+    for (e = 0; e < n; e++) {
+      var m = 0, pd = 0, pth = 0, pa = 0, pb = 0, rh = 0, lo = 0, hi = 0;
+      idx.forEach(function (c) { var h = q.ch[c]; if (h.ok[e]) { m++; pd += h.pd[e]; pth += h.pth[e]; pa += h.pa[e]; pb += h.pb[e]; rh += h.rhy[e]; lo += h.lo[e]; hi += h.hi[e]; } });
+      if (!m) continue;
+      pd /= m; pth /= m; pa /= m; pb /= m; var pt = pd + pth + pa + pb;
+      o.ok[e] = 1; o.adr[e] = pd > 0 ? pa / pd : NaN; o.ra[e] = 100 * pa / pt; o.rhy[e] = rh / m; o.lo[e] = lo / m; o.hi[e] = hi / m; o.pt[e] = pt;
+    }
+    q.side[s] = o; return o;
   }
-
+  /* asimmetria epoca per epoca: 100 × (potenza sinistra − destra) / somma; serve che entrambi i lati siano validi */
+  function qAsy(rec) {
+    var q = rec.q; if (!q) return null; if (q.asy) return q.asy;
+    var L = qSide(rec, 0), R = qSide(rec, 1), a = nanArr(q.ne);
+    if (L && R) for (var e = 0; e < q.ne; e++) if (L.ok[e] && R.ok[e]) a[e] = 100 * (L.pt[e] - R.pt[e]) / (L.pt[e] + R.pt[e]);
+    q.asy = a; return a;
+  }
+  function sdOf(a) { if (a.length < 2) return NaN; var mu = a.reduce(function (x, y) { return x + y; }, 0) / a.length; return Math.sqrt(a.reduce(function (x, y) { return x + (y - mu) * (y - mu); }, 0) / (a.length - 1)); }
+  function meanOf(a) { a = a.filter(fin); return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : NaN; }
+  /* indici di un lato nel tratto [a, b) in secondi */
+  function qWin(rec, s, a, b) {
+    var q = rec.q, d = qSide(rec, s); if (!d) return null;
+    var i0 = lowerBound(q.t, a), i1 = lowerBound(q.t, b), adr = [], ra = [], lo = [], hi = [], rit = 0, cont = 0, n = 0, mins = {}, i;
+    for (i = i0; i < i1; i++) {
+      if (!d.ok[i]) continue; n++;
+      if (fin(d.adr[i])) adr.push(d.adr[i]);
+      ra.push(d.ra[i]); lo.push(d.lo[i]); hi.push(d.hi[i]);
+      if (d.rhy[i] >= QRHY) rit++; if (d.lo[i] >= QAEEG) cont++;
+      var mk = Math.floor(q.t[i] / 60); (mins[mk] = mins[mk] || []).push(d.ra[i]);
+    }
+    var mm = Object.keys(mins).map(function (k) { return median(mins[k]); });
+    return { n: n, tot: i1 - i0, adr: median(adr), ra: median(ra), rav: mm.length >= 5 ? sdOf(mm) : NaN, rit: n ? 100 * rit / n : NaN, cont: n ? 100 * cont / n : NaN, lo: median(lo), hi: median(hi) };
+  }
+  function qAsym(rec, a, b) {
+    var q = rec.q, as = qAsy(rec); if (!as) return NaN;
+    var i0 = lowerBound(q.t, a), i1 = lowerBound(q.t, b), v = [], i;
+    for (i = i0; i < i1; i++) if (fin(as[i])) v.push(as[i]);
+    return v.length >= 30 ? median(v) : NaN;
+  }
   /* ---------- dati simulati (passano dagli stessi lettori dei file veri) ---------- */
   function demoFiles() {
-    var fs = 128, T = 1800, nch = 4, data = new Int16Array(T * fs * nch), r = 11, i, c, s, bg = [0, 0, 0, 0];
+    var fs = 128, T = 2400, nch = 4, data = new Int16Array(T * fs * nch), r = 11, i, c, s, bg = [0, 0, 0, 0];
     function rnd() { r = (r * 16807) % 2147483647; return r / 2147483647 - 0.5; }
     var ph = [0.3, 1.1, 2.0, 2.9];
     for (i = 0; i < T * fs; i++) {
-      var t = i / fs, phase = t < 600 ? 0 : t < 1200 ? 1 : 2;
+      var t = i / fs, phase = Math.min(3, Math.floor(t / 600));
       for (c = 0; c < nch; c++) {
         bg[c] = 0.95 * bg[c] + rnd() * 4;             // fondo che cala con la frequenza, come nell'EEG
         var u5 = t % 5, env = u5 < 1.6 ? Math.sin(Math.PI * u5 / 1.6) : 0, spindle = Math.sin(2 * Math.PI * 13 * t + ph[c]) * 10 * env;   // fusi di 1,6 s ogni 5 s
         var slow = Math.sin(2 * Math.PI * 1.1 * t + ph[c] + 2 * Math.sin(t / 3)) * 16 + Math.sin(2 * Math.PI * 2.3 * t + c) * 7, v;
         if (phase === 0) v = slow + spindle + bg[c];
         else if (phase === 1) { var u = t % 9; v = u < 2.5 ? Math.sin(Math.PI * u / 2.5) * (slow * 1.4 + Math.sin(2 * Math.PI * 13 * t + c) * 12 + Math.sin(2 * Math.PI * 5.5 * t + c) * 14) + bg[c] : rnd() * 3; }
-        else v = c < 2 ? slow + spindle + bg[c] : slow * 0.75 + bg[c] * 0.6;
+        else if (phase === 2) v = c < 2 ? slow + spindle + bg[c] : slow * 0.75 + bg[c] * 0.6;
+        else v = c < 2 ? Math.sin(2 * Math.PI * 5 * t + ph[c]) * 30 + Math.sin(2 * Math.PI * 5.4 * t + c) * 8 + bg[c] * 0.5 : slow * 0.75 + bg[c] * 0.6;   // crisi simulata a sinistra: onda regolare a 5 Hz
         if (t > 300 && t < 320) v += Math.sin(2 * Math.PI * 0.7 * t) * 400 + rnd() * 200;          // artefatto da movimento
         data[i * nch + c] = clamp(Math.round(v / 0.05 - 3000), -32768, 32767);
       }
@@ -290,10 +329,10 @@
       sup[s] = nq / 2;
     }
     for (s = 0; s < T; s++) {
-      var ph_ = s < 600 ? 0 : s < 1200 ? 1 : 2, m = 0, sr = 0; for (i = Math.max(0, s - 62); i <= s; i++) { sr += sup[i]; m++; } sr = 100 * sr / m;
+      var ph_ = Math.min(3, Math.floor(s / 600)), m = 0, sr = 0; for (i = Math.max(0, s - 62); i <= s; i++) { sr += sup[i]; m++; } sr = 100 * sr / m;
       var art = s >= 300 && s < 320, sides = [0, 1].map(function (side) {
         var d2 = ph_ === 2 && side === 1;
-        return [sr.toFixed(1), ((d2 ? 7 : ph_ === 1 ? 11 : 12.5) + rnd()).toFixed(1), ((d2 ? 1.8 : 2.5) + rnd() * 0.4).toFixed(1), ((ph_ === 1 ? 14 : d2 ? 36 : 45) + rnd() * 6).toFixed(1), ((d2 ? 55 : ph_ === 1 ? 54 : 59) + rnd()).toFixed(1), (31 + rnd() * 4).toFixed(1), art ? '12.0' : '98.0', side ? '-3276.8' : (ph_ === 2 ? (68 + rnd() * 4) : (50 + rnd() * 5)).toFixed(1)];
+        return [sr.toFixed(1), ((ph_ === 3 ? 6.5 : d2 ? 7 : ph_ === 1 ? 11 : 12.5) + rnd()).toFixed(1), ((d2 ? 1.8 : 2.5) + rnd() * 0.4).toFixed(1), (ph_ === 3 ? 40 + 22 * Math.sin(s / 40) + rnd() * 3 : (ph_ === 1 ? 14 : d2 ? 36 : 45) + rnd() * 6).toFixed(1), ((d2 ? 55 : ph_ === 1 ? 54 : 59) + rnd()).toFixed(1), (31 + rnd() * 4).toFixed(1), art ? '12.0' : '98.0', side ? '-3276.8' : (ph_ === 3 ? 76 + rnd() * 3 : ph_ === 2 ? (68 + rnd() * 4) : (50 + rnd() * 5)).toFixed(1)];
       });
       var hh = 8 + Math.floor(s / 3600), mm = Math.floor(s / 60) % 60;
       rows.push(['01/01/2000 ' + pad(hh) + ':' + pad(mm) + ':' + pad(s % 60), '1', '0'].concat(sides[0], sides[1]).map(w).join('|'));
@@ -305,7 +344,7 @@
   }
 
   /* ---------- caricamento ---------- */
-  var st = { recs: [], sel: 0, view: null, ch: 0, fmax: 20, scale: '-25,10', err: '', note: '', demo: false };
+  var st = { recs: [], sel: 0, view: null, err: '', note: '', msg: '', demo: false, start: null };
   var own = S.perCase(st);
   var job = 0, busy = '';
   function when(t) { var d = new Date(t * 1000); return d.getUTCFullYear() < 1990 ? 'orologio non impostato' : pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); }
@@ -368,26 +407,28 @@
       st.recs = out.recs; return select(defaultSel(out.recs));
     }).catch(function () { if (my !== job) return; busy = ''; st.err = 'Lettura dei file non riuscita (file troppo grande o danneggiato).'; render(); });
   }
-  function select(i) {
-    st.sel = i; st.view = null; st.err = ''; job++; busy = '';
-    render();
-    return computeDsa();
+  /* giornata di ricovero e ora proposte per l'inizio della registrazione: l'ora è quella dell'orologio del monitor */
+  function startOf(rec) {
+    var c = S.cur(), d = c && c.entries.length ? S.dayOf(c.entries[c.entries.length - 1].t) : 1, x = new Date(rec.t0 * 1000);
+    return { d: d, hm: x.getUTCFullYear() < 1990 ? '08:00' : pad(x.getUTCHours()) + ':' + pad(x.getUTCMinutes()) };
   }
-  function setChannel(c) { st.ch = c; job++; busy = ''; render(); return computeDsa(); }
-  /* calcola la densitometria del solo canale scelto, se non è già pronta */
-  function computeDsa() {
+  function select(i) {
+    st.sel = i; st.view = null; st.err = ''; st.msg = ''; job++; busy = '';
+    var rec = recOf(i); st.start = rec ? startOf(rec) : null;
+    render();
+    return computeQ();
+  }
+  /* calcola gli indici dall'EEG grezzo, se non sono già pronti */
+  function computeQ() {
     var rec = st.recs.length ? recOf(st.sel) : null;
-    if (!rec || !rec.eeg) return Promise.resolve();
-    var ch = st.ch = Math.min(st.ch, rec.eeg.nch - 1);
-    rec.dsa = rec.dsa || [];
-    if (rec.dsa[ch]) return Promise.resolve();
+    if (!rec || !rec.eeg || rec.q) return Promise.resolve();
     var my = ++job, who = S.state().current;
-    return dsaAsync(rec, ch, function (f) { busy = 'Calcolo della densitometria… ' + Math.round(100 * f) + '%'; var e = $('#eg-prog'); if (e) e.textContent = busy; }, function () { return my !== job || S.state().current !== who; })
-      .then(function (d) { if (!d) return; busy = ''; rec.dsa[ch] = d; render(); });
+    return qeegAsync(rec, function (f) { busy = 'Calcolo degli indici dall\'EEG… ' + Math.round(100 * f) + '%'; var e = $('#eg-prog'); if (e) e.textContent = busy; }, function () { return my !== job || S.state().current !== who; })
+      .then(function (q) { if (!q) return; busy = ''; rec.q = q; render(); });
   }
   function useDemo() {
     own(); job++; var f = demoFiles(), rec = parseLive(f.spa); rec.eeg = makeEeg(f.raw, parseHeader(f.hdr), 'r4a');
-    st.recs = [liveEntry(rec, true)]; st.demo = true; st.note = ''; st.ch = 0; busy = '';
+    st.recs = [liveEntry(rec, true)]; st.demo = true; st.note = ''; busy = '';
     return select(0);
   }
 
@@ -395,52 +436,44 @@
   var ML = 52, MR = 62;                            // margini comuni (a destra c'è la barra dei colori)
   function full(rec) { return Math.max(rec.T, rec.eeg ? tOfSample(rec, rec.eeg.n) : 0, 1); }
   function view(rec) { return st.view || { a: 0, b: full(rec) }; }
-  function side(rec) { return rec.eeg && rec.eeg.nch === 4 && st.ch >= 2 && rec.R ? rec.R : rec.L; }
   function inMinutes(rec) { return rec.kind === 'live' && full(rec) <= 3 * 3600; }   // asse in minuti fino a 3 ore, poi ora dell'orologio
   function opts(list, sel) { return list.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(sel) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join(''); }
   var OVER = '<div class="eg-sel" hidden></div>';
-  var READ = '<details class="eg-how"><summary>Come leggere la densitometria</summary><p class="small">Il colore è la potenza (rosso alta, blu bassa) a ogni frequenza, minuto per minuto. Quadri descritti in anestesia con EEG frontale; nel cerebroleso possono essere alterati.</p><ul class="small">' +
-    '<li><b>Dexmedetomidina</b>: onde lente e delta con fusi a 9–15 Hz di 1–2 s (striature tra 9 e 15 Hz); a dose più alta restano soprattutto onde lente.</li>' +
-    '<li><b>Propofol</b>, paziente non cosciente: onde lente e delta più una banda alfa continua; in sedazione leggera attività beta-gamma.</li>' +
-    '<li><b>Sevoflurano</b>: simile al propofol; a dosi alte si aggiunge il theta e il colore diventa uniforme fino all\'alfa.</li>' +
-    '<li><b>Ketamina</b>: attività rapida a 25–32 Hz con onde lente irregolari (porta le frequenze a 30 Hz).</li>' +
-    '<li><b>Burst suppression</b>: righe verticali, attività alternata a silenzio.</li></ul>';
   /* avviso: che un lato sia sinistro o destro non è scritto in un documento del produttore */
   var SIDE_SHORT = 'Sinistra e destra sono dedotti dai file, non da un documento del produttore: confrontali con il monitor.';
   function sideLong(rec) {
     return rec.kind === 'hist' ? 'Nello storico il file dichiara solo l\'inizio delle colonne «RIGHT»: che le altre siano la sinistra è dedotto, e così il verso dell\'asimmetria (quota di potenza a sinistra). Non è scritto in un documento del produttore: la prima volta confrontalo con il monitor.'
       : 'Sinistra = canali 1–2 e destra = canali 3–4, e l\'asimmetria come quota di potenza a sinistra, sono <b>dedotti dai file</b> (impedenze e valori dello storico), non da un documento del produttore: la prima volta confrontali con il monitor.';
   }
+  var EXPORT_HELP = '<details class="small" style="max-width:90ch;margin-top:8px"><summary>Come esportare dal monitor BIS VISTA</summary><p style="margin-top:6px">Chiavetta nella porta USB rettangolare sul retro, poi Menu → Next → Export Data. <b>Live Data</b>: tendenze al secondo ed EEG grezzo (file .r4a), serve per gli indici dall\'EEG (alfa/delta, ampiezza, ritmicità, asimmetria). <b>History Data</b>: una riga al minuto di molte registrazioni, senza EEG né SEF. Infine Begin Export. Qui scegli la cartella creata sulla chiavetta (o i file .spa, .r4a o .r2a, .h_a, .m_a). I file restano nel browser: non vengono inviati né salvati.</p></details>';
   function render() {
     var host = $('#eeg-card'); if (!host) return;
     if (own()) { job++; busy = ''; }
     var rec = st.recs.length ? recOf(st.sel) : null;
-    var h = '<div class="f-act"><label class="btn primary file">Scegli la cartella esportata<input type="file" id="eg-dir" webkitdirectory multiple hidden></label><label class="btn file">Scegli i singoli file<input type="file" id="eg-files" multiple hidden></label><button class="btn" id="eg-demo">Prova con dati simulati</button></div>' +
-      '<details class="small" style="max-width:90ch;margin-top:8px"><summary>Come esportare dal monitor BIS VISTA</summary><p style="margin-top:6px">Chiavetta nella porta USB rettangolare sul retro, poi Menu → Next → Export Data. <b>Live Data</b>: tendenze al secondo ed EEG grezzo, serve per la densitometria. <b>History Data</b>: una riga al minuto di molte registrazioni, senza EEG né SEF. Infine Begin Export. Qui scegli la cartella creata sulla chiavetta (o i file .spa, .r4a o .r2a, .h_a, .m_a). I file restano nel browser: non vengono inviati né salvati.</p></details>';
+    var h = '<div class="f-act"><label class="btn primary file">Scegli la cartella esportata<input type="file" id="eg-dir" webkitdirectory multiple hidden></label><label class="btn file">Scegli i singoli file<input type="file" id="eg-files" multiple hidden></label><button class="btn" id="eg-demo">Prova con dati simulati</button></div>' + EXPORT_HELP;
     if (st.err) h += '<p class="f-msg bad">' + esc(st.err) + '</p>';
     if (busy && !(rec && rec.eeg)) h += '<p class="small" id="eg-prog" role="status">' + esc(busy) + '</p>';
     if (rec) {
-      var bil = !!(rec.L && rec.R), d = rec.eeg && rec.dsa && rec.dsa[st.ch];
+      var bil = !!(rec.L && rec.R);
       h += '<div class="f-top" style="margin-top:14px"><label class="f-lab">Registrazione (' + st.recs.length + ')<select id="eg-sel">' + st.recs.map(function (e, i) { return '<option value="' + i + '"' + (i === st.sel ? ' selected' : '') + '>' + esc(e.label) + '</option>'; }).join('') + '</select></label></div>';
-      if (st.demo) h += '<p class="cx-verdict warn">Dati simulati: 10 minuti di sedazione con onde lente e fusi, 10 di burst suppression, 10 con il lato destro attenuato. Non sono di un paziente.</p>';
+      if (st.demo) h += '<p class="cx-verdict warn">Dati simulati: 10 minuti di sedazione con onde lente e fusi, 10 di burst suppression, 10 con il lato destro attenuato, 10 con attività regolare a 5 Hz a sinistra (crisi simulata). Non sono di un paziente.</p>';
       if (st.note) h += '<p class="small">' + esc(st.note) + '</p>';
-      if (rec.kind === 'hist') h += '<p class="small">Storico al minuto: ci sono BIS (medio, minimo, massimo), soppressione, EMG, qualità del segnale e asimmetria. <b>Non ci sono EEG grezzo né SEF</b>, quindi niente densitometria: per quella serve l\'esportazione «Live Data».</p>';
-      else if (!rec.eeg) h += '<p class="small">Non c\'è il file dell\'EEG grezzo (.r4a o .r2a): niente densitometria.</p>';
+      if (rec.kind === 'hist') h += '<p class="small">Storico al minuto: ci sono BIS (medio, minimo, massimo), soppressione, EMG, qualità del segnale e asimmetria. <b>Non ci sono EEG grezzo né SEF</b>, quindi mancano gli indici dall\'EEG (alfa/delta, ampiezza, ritmicità): per quelli serve l\'esportazione «Live Data» con il file dell\'EEG grezzo.</p>';
+      else if (!rec.eeg) h += '<p class="small">Non c\'è il file dell\'EEG grezzo (.r4a o .r2a): mancano gli indici dall\'EEG (alfa/delta, ampiezza, ritmicità, asimmetria calcolata).</p>';
+      else if (!rec.q) h += '<p class="small" id="eg-prog" role="status">' + esc(busy || 'Calcolo degli indici dall\'EEG…') + '</p>';
       h += '<div class="eg-bar"><div class="toggles"><button class="tg" id="eg-all">Tutta la registrazione</button><button class="tg" id="eg-in">Ingrandisci</button><button class="tg" id="eg-out">Allarga</button><button class="tg" id="eg-back" aria-label="Indietro nel tempo">◀</button><button class="tg" id="eg-fwd" aria-label="Avanti nel tempo">▶</button></div><span class="small" id="eg-win"></span></div>' +
-        '<p class="small">Trascina sui grafici per ingrandire un tratto, doppio clic per tornare a tutto' + '.</p>';
-      if (rec.eeg) {
-        h += '<div class="eg-h"><h4>Densitometria spettrale ' + BT.evBtn('eeg_dsa') + '</h4><div class="eg-ctl">' +
-          '<label class="small">Canale <select id="eg-ch">' + opts(Array.from({ length: rec.eeg.nch }, function (_, c) { return [c, chName(rec.eeg.nch, c)]; }), st.ch) + '</select></label>' +
-          '<label class="small">Frequenze <select id="eg-fmax">' + opts([[20, '0–20 Hz'], [30, '0–30 Hz']], st.fmax) + '</select></label>' +
-          '<label class="small">Colori <select id="eg-scale">' + opts([['-25,10', 'da −25 a 10 dB'], ['-10,25', 'da −10 a 25 dB'], ['auto', 'automatici']], st.scale) + '</select></label></div></div>' + (rec.eeg.nch === 4 ? '<p class="small eg-side">' + SIDE_SHORT + '</p>' : '') +
-          '<p class="eg-title" id="eg-title"></p><p class="small" id="eg-desc"></p>';
-        if (d) h += '<div class="eg-charts" id="eg-dsabox"><canvas class="eg-dsa" role="img" aria-label="Densitometria spettrale"></canvas><div id="eg-dsax"></div>' + OVER + '</div>';
-        else h += '<p class="small" id="eg-prog" role="status">' + esc(busy || 'Calcolo della densitometria…') + '</p>';
-        h += READ + '<p class="small">' + BT.ui.refA('purdon2015') + '</p></details>';
-      }
-      if (rec.L) h += '<h4 style="margin-top:20px">Numeri del monitor' + (bil ? ' <span class="small"><span class="eg-key" style="--k:var(--s-icp)">sinistra</span> <span class="eg-key" style="--k:var(--s-map)">destra</span></span>' : '') + '</h4>' + (bil ? '<p class="small eg-side">' + SIDE_SHORT + '</p>' : '') + '<div class="eg-charts" id="eg-charts"><div id="eg-trends"></div>' + OVER + '</div>';
+        '<p class="small">Trascina sui grafici per ingrandire un tratto, doppio clic per tornare a tutto.</p>';
+      h += '<div id="eg-find"></div>';
+      if (rec.L) h += '<h4 style="margin-top:20px">Grafici' + (bil ? ' <span class="small"><span class="eg-key" style="--k:var(--s-icp)">sinistra</span> <span class="eg-key" style="--k:var(--s-map)">destra</span></span>' : '') + '</h4>' + (bil || (rec.eeg && rec.eeg.nch === 4) ? '<p class="small eg-side">' + SIDE_SHORT + '</p>' : '') + '<div class="eg-charts" id="eg-charts"><div id="eg-trends"></div>' + OVER + '</div>';
       h += '<h4 style="margin-top:18px">Riepilogo del tratto visibile ' + BT.evBtn('eeg_sr') + '</h4><div id="eg-sum"></div>';
-      h += '<div class="cx-lim"><h4>Limiti</h4><ul><li>Solo derivazioni frontali: un tracciato tranquillo non esclude crisi o ischemia altrove. Non è un cEEG.</li><li>BIS, SR e asimmetria vengono da algoritmi del produttore, non pubblicati e sviluppati per l\'anestesia.</li><li>Muscolo (EMG), movimento, elettrobisturi e dispositivi alterano numeri e densitometria: controlla la qualità del segnale e il tracciato sul monitor.</li>' +
+      h += '<h4 style="margin-top:18px">Salva nel caso</h4>';
+      var cs = S.cur();
+      if (st.demo) h += '<p class="small">Con i dati simulati non si salva nulla nel caso.</p>';
+      else if (!cs) h += '<p class="small">Seleziona o crea un caso per salvare il riepilogo orario.</p>';
+      else h += '<p class="small" style="max-width:84ch">Salva un riepilogo per ogni ora della registrazione (BIS, soppressione, SEF95, EMG e, se c\'è l\'EEG grezzo, alfa/delta, variabilità dell\'alfa, ritmicità, asimmetria e continuità): compare nel Trend (scheda BIS), in «Da guardare» e nella Sintesi. Se ricarichi la stessa registrazione, i riepiloghi orari già salvati nello stesso tratto vengono sostituiti.</p>' +
+        '<div class="f-top"><label class="f-lab">Giornata di ricovero dell\'inizio<input type="number" id="eg-day" min="1" max="99" value="' + (st.start ? st.start.d : 1) + '"></label><label class="f-lab">Ora di inizio<input type="time" id="eg-hm" value="' + (st.start ? st.start.hm : '08:00') + '"></label><button class="btn primary" id="eg-save">Salva i riepiloghi orari</button></div>' +
+        (st.msg ? '<p class="small" role="status">' + esc(st.msg) + '</p>' : '');
+      h += '<div class="cx-lim"><h4>Limiti</h4><ul><li>Solo derivazioni frontali: un tracciato tranquillo non esclude crisi o ischemia altrove. Non è un cEEG: davanti a un dubbio clinico, né un avviso né un tracciato «pulito» sostituiscono l\'EEG standard o continuo.</li><li>BIS, SR, SEF95 e asimmetria del monitor vengono da algoritmi del produttore, non pubblicati e sviluppati per l\'anestesia. Gli indici dall\'EEG grezzo sono calcolati dall\'app con soglie di progetto, non validate sul BIS del cerebroleso.</li><li>Muscolo (EMG), movimento, elettrobisturi e sedativi (propofol, dexmedetomidina: alfa e fusi) alterano numeri e indici: controlla la qualità del segnale, la terapia in corso e il tracciato sul monitor.</li>' +
         (rec.R || (rec.eeg && rec.eeg.nch === 4) ? '<li>' + sideLong(rec) + '</li>' : '') + '</ul></div>';
     }
     host.innerHTML = h; bind(rec); if (rec) draw(rec);
@@ -476,56 +509,32 @@
     $('#eg-back').onclick = function () { var v = view(rec), s = (v.b - v.a) / 2; setView(rec, v.a - s, v.b - s); };
     $('#eg-fwd').onclick = function () { var v = view(rec), s = (v.b - v.a) / 2; setView(rec, v.a + s, v.b + s); };
     Array.prototype.forEach.call(document.querySelectorAll('#eeg-card .eg-charts'), function (box) { attach(rec, box); });
-    if (!rec.eeg) return;
-    $('#eg-ch').onchange = function () { setChannel(+this.value); };
-    $('#eg-fmax').onchange = function () { st.fmax = +this.value; draw(rec); };
-    $('#eg-scale').onchange = function () { st.scale = this.value; draw(rec); };
+    var sv = $('#eg-save'); if (sv) sv.onclick = saveCase;
+  }
+  /* ---------- salvataggio nel caso: un riepilogo per ogni ora ---------- */
+  function spanOf(e) { var m = (S.dayOf(e.t) - 1) * 1440 + (+S.hmOf(e.t).slice(0, 2)) * 60 + (+S.hmOf(e.t).slice(3)); return { a: m - e.v.dur / 2, b: m + e.v.dur / 2 }; }   // tratto coperto da un riepilogo, in minuti dall'inizio della giornata 1
+  function saveCase() {
+    if (own()) { render(); return; }
+    var c = S.cur(), rec = st.recs.length ? recOf(st.sel) : null; if (!c || !rec) return;
+    var dd = Math.round(Number($('#eg-day').value)), hm = $('#eg-hm').value;
+    if (!(dd >= 1 && dd <= 99) || !/^\d\d:\d\d$/.test(hm)) { st.msg = 'Indica giornata di ricovero (1–99) e ora di inizio.'; render(); return; }
+    st.start = { d: dd, hm: hm };
+    var sm = +hm.slice(0, 2) * 60 + +hm.slice(3), A = (dd - 1) * 1440 + sm, Tt = full(rec), add = [], bad = '';
+    for (var a = 0; a < Tt; a += 3600) {
+      var b = Math.min(Tt, a + 3600); if (b - a < 1200) continue;                  // meno di 20 minuti: non si riassume
+      var v = summaryVals(rec, a, b); if (!fin(v.bis)) continue;
+      v.ini = (sm + Math.round(a / 60)) % 1440; v.dur = Math.round((b - a) / 60);
+      var mid = sm + Math.round((a + b) / 120), t = S.mk(dd, pad(Math.floor(mid / 60)) + ':' + pad(mid % 60)), r = S.validate('bis', t, v);
+      if (!r.ok) { bad = r.err; continue; } add.push({ t: t, k: 'bis', v: r.v });
+    }
+    if (!add.length) { st.msg = bad || 'Nessun tratto di almeno 20 minuti con BIS valido da riassumere.'; render(); return; }
+    var B = A + Math.round(Tt / 60), drop = c.entries.filter(function (e) { if (e.k !== 'bis' || e.v.dur === undefined) return false; var g = spanOf(e); return g.a < B && g.b > A; }).map(function (e) { return e.id; });
+    if (!S.replaceEntries(drop, add)) { st.msg = 'Salvataggio non riuscito (spazio del browser pieno?).'; render(); return; }
+    st.msg = 'Salvati ' + add.length + ' riepiloghi orari' + (drop.length ? ' (sostituiti ' + drop.length + ' già presenti nello stesso tratto)' : '') + ', dalla giornata ' + dd + ' alle ' + hm + '. Li trovi nel Trend (scheda BIS), in «Da guardare» e nella Sintesi.'; render();
   }
 
   /* ---------- disegno ---------- */
-  var LUT = (function () {                         // scala «jet», come nelle densitometrie della letteratura
-    var out = [];
-    for (var i = 0; i < 256; i++) { var x = i / 255; out.push([3, 2, 1].map(function (k) { return Math.round(255 * clamp(1.5 - Math.abs(4 * x - k), 0, 1)); })); }
-    return out;
-  })();
-  function scaleRange(d) { return st.scale === 'auto' ? d.auto : st.scale.split(',').map(Number); }
-  function dsaImage(d) {
-    var rg = scaleRange(d), key = rg.join(',');
-    if (d.img && d.img.key === key) return d.img.cv;
-    var cv = document.createElement('canvas'); cv.width = Math.max(1, d.ncol); cv.height = d.nb;
-    var ctx = cv.getContext('2d'), im = ctx.createImageData(cv.width, d.nb), j, b;
-    for (j = 0; j < d.ncol; j++) for (b = 0; b < d.nb; b++) {
-      var v = d.pow[j * d.nb + b]; if (v !== v) continue;
-      var col = LUT[clamp(Math.round(255 * (10 * Math.log10(v + 1e-12) - rg[0]) / (rg[1] - rg[0])), 0, 255)], o = 4 * ((d.nb - 1 - b) * cv.width + j);
-      im.data[o] = col[0]; im.data[o + 1] = col[1]; im.data[o + 2] = col[2]; im.data[o + 3] = 255;
-    }
-    ctx.putImageData(im, 0, 0); d.img = { key: key, cv: cv };
-    return cv;
-  }
   function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'; }
-  function drawDsa(rec, canvas, W) {
-    var d = rec.dsa[st.ch], v = view(rec), H = 230, T = 6, B = 6, dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.height = H + 'px';
-    var ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
-    var img = dsaImage(d), h = H - T - B, pw = W - ML - MR, bm = Math.min(d.nb - 1, Math.round(st.fmax / d.df)), rg = scaleRange(d), j, i;
-    var X = function (t) { return ML + pw * (t - v.a) / (v.b - v.a); }, Y = function (f) { return T + h * (1 - f / st.fmax); };
-    ctx.fillStyle = css('--surface-2'); ctx.fillRect(ML, T, pw, h);
-    ctx.save(); ctx.beginPath(); ctx.rect(ML, T, pw, h); ctx.clip(); ctx.imageSmoothingEnabled = false;
-    for (j = 0; j < d.ncol; j++) if (d.b[j] > v.a && d.a[j] < v.b) { var x0 = X(d.a[j]); ctx.drawImage(img, j, d.nb - 1 - bm, 1, bm + 1, x0, T, Math.max(0.6, X(d.b[j]) - x0) + 0.4, h); }
-    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
-    [4, 8, 13].forEach(function (f) { ctx.beginPath(); ctx.moveTo(ML, Y(f)); ctx.lineTo(ML + pw, Y(f)); ctx.stroke(); });
-    ctx.setLineDash([]); ctx.font = '600 13px ' + css('--f-body'); ctx.textAlign = 'center';
-    [['δ', 2], ['θ', 6], ['α', 10.5], ['β', (13 + st.fmax) / 2]].forEach(function (b) { ctx.fillStyle = 'rgba(12,20,34,.65)'; ctx.fillRect(ML + pw - 22, Y(b[1]) - 9, 18, 18); ctx.fillStyle = '#fff'; ctx.fillText(b[0], ML + pw - 13, Y(b[1]) + 4.5); });
-    ctx.restore();
-    var ink = css('--muted'), cx = W - MR + 8;
-    ctx.fillStyle = ink; ctx.font = '10.5px ' + css('--f-mono'); ctx.textAlign = 'right';
-    for (i = 0; i <= st.fmax; i += st.fmax > 20 ? 10 : 5) ctx.fillText(String(i), ML - 6, clamp(Y(i) + 3.5, 10, H - 2));
-    for (i = 0; i < h; i++) { ctx.fillStyle = 'rgb(' + LUT[Math.round(255 * (1 - i / (h - 1)))].join(',') + ')'; ctx.fillRect(cx, T + i, 11, 1.2); }
-    ctx.fillStyle = ink; ctx.textAlign = 'left';
-    for (i = Math.ceil(rg[0] / 5) * 5; i <= rg[1]; i += 5) ctx.fillText(nf(i), cx + 15, clamp(T + h * (1 - (i - rg[0]) / (rg[1] - rg[0])) + 3.5, 10, H - 2));
-    ctx.textAlign = 'center'; ctx.font = '11px ' + css('--f-body');
-    [['Frequenza (Hz)', 13], ['Potenza (dB)', W - 6]].forEach(function (l) { ctx.save(); ctx.translate(l[1], T + h / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(l[0], 0, 0); ctx.restore(); });
-  }
   var STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800];
   function clock(rec, t, sec) { var x = rec.t0 + t, d = new Date(x * 1000); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + (sec ? ':' + pad(d.getUTCSeconds()) : ''); }
   function axis(rec, W, caption) {
@@ -558,7 +567,7 @@
   function panel(rec, W, o) {
     var v = view(rec), H = o.h || 100, T = 17, B = 5, pw = W - ML - MR, X = function (t) { return ML + pw * (t - v.a) / (v.b - v.a); }, Y = function (y) { return T + (H - T - B) * (1 - (clamp(y, o.lo, o.hi) - o.lo) / (o.hi - o.lo)); };
     var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(o.t) + '"><clipPath id="egc-' + o.id + '"><rect x="' + ML + '" y="0" width="' + pw + '" height="' + H + '"/></clipPath>';
-    o.ticks.forEach(function (y) { s += '<line class="g-grid" x1="' + ML + '" x2="' + (W - MR) + '" y1="' + Y(y).toFixed(1) + '" y2="' + Y(y).toFixed(1) + '"/><text class="g-txt" x="' + (ML - 6) + '" y="' + (Y(y) + 3.5).toFixed(1) + '" text-anchor="end">' + nf(y, 0) + '</text>'; });
+    o.ticks.forEach(function (y, ti) { s += '<line class="g-grid" x1="' + ML + '" x2="' + (W - MR) + '" y1="' + Y(y).toFixed(1) + '" y2="' + Y(y).toFixed(1) + '"/><text class="g-txt" x="' + (ML - 6) + '" y="' + (Y(y) + 3.5).toFixed(1) + '" text-anchor="end">' + (o.tl ? o.tl[ti] : nf(y, 0)) + '</text>'; });
     if (o.ref !== undefined) s += '<line class="ln ln-warn" x1="' + ML + '" x2="' + (W - MR) + '" y1="' + Y(o.ref).toFixed(1) + '" y2="' + Y(o.ref).toFixed(1) + '"/>';
     s += '<g clip-path="url(#egc-' + o.id + ')">';
     o.series.forEach(function (q) {
@@ -571,6 +580,20 @@
     });
     return s + '</g><text class="g-ttl" x="' + (ML + 4) + '" y="11">' + esc(o.t) + '</text></svg>';
   }
+  /* pannelli degli indici dall'EEG grezzo: un punto ogni 10 s, sullo stesso asse del tempo */
+  function qPanels(rec, W) {
+    var q = rec.q, qr = Object.create(rec); qr.time = q.t; qr.step = QSTEP; qr.eeg = null;   // senza eeg, così la durata resta quella della registrazione
+    function sides(fn) { return [0, 1].map(function (s) { var d = qSide(rec, s); return d ? fn(d, s) : null; }).filter(Boolean); }
+    var top = 1, all = []; sides(function (d) { for (var i = 0; i < d.adr.length; i++) if (fin(d.adr[i])) all.push(d.adr[i]); });
+    var p98 = quant(all, 0.98); [1, 2, 5, 10, 20, 50].some(function (x) { top = x; return x >= p98; });
+    function AT(x) { return !fin(x) ? NaN : x < 10 ? x / 2 : Math.min(10, 5 + 5 * Math.log10(x / 10)); }   // 0–10 µV lineare nella metà bassa, 10–100 µV logaritmico in quella alta
+    var tf = function (a) { return Float32Array.from(a, AT); };
+    var h = panel(qr, W, { id: 'adr', t: 'Rapporto alfa/delta (dall\'EEG grezzo)', lo: 0, hi: top, ticks: [0, top / 2, top], tl: ['0', nf(top / 2, top < 2 ? 1 : 0), nf(top, 0)], series: sides(function (d, s) { return { v: d.adr, ok: null, c: COL[s] }; }) });
+    h += panel(qr, W, { id: 'aeeg', t: 'Ampiezza (margini inferiore e superiore, µV; scala 0–10 lineare, poi logaritmica)', h: 120, lo: 0, hi: 10, ticks: [0, 2.5, 5, 7.5, 10], tl: ['0', '5', '10', '30', '100'], series: sides(function (d, s) { var lo = tf(d.lo), hi = tf(d.hi), mid = lo.map(function (x, i) { return (x + hi[i]) / 2; }); return { v: mid, ok: null, c: COL[s], band: [lo, hi] }; }) });
+    h += panel(qr, W, { id: 'rhy', t: 'Ritmicità (0–1; da 0,5 attività regolare)', h: 90, lo: 0, hi: 1, ticks: [0, 0.5, 1], tl: ['0', '0,5', '1'], ref: 0.5, series: sides(function (d, s) { return { v: d.rhy, ok: null, c: COL[s] }; }) });
+    if (rec.R) h += panel(qr, W, { id: 'asyq', t: 'Asimmetria dall\'EEG grezzo (% potenza, sinistra − destra)', h: 90, lo: -100, hi: 100, ticks: [-100, -50, 0, 50, 100], ref: 0, series: [{ v: qAsy(rec), ok: null, c: 'var(--s-prx)' }] });
+    return h;
+  }
   function maxOf(a, ok) { var m = -Infinity; for (var i = 0; i < a.length; i++) if (a[i] > m && (!ok || ok[i])) m = a[i]; return m; }
   function drawTrends(rec, W) {
     var host = $('#eg-trends'); if (!host) return;
@@ -580,31 +603,75 @@
     var h = panel(rec, W, { id: 'bis', t: 'BIS' + (rec.kind === 'hist' ? ' (medio; fascia = minimo–massimo)' : ''), h: 130, lo: 0, hi: 100, ticks: [0, 20, 40, 60, 80, 100], series: ser('bis', true) }) +
       panel(rec, W, { id: 'sr', t: 'Rapporto di soppressione (%)', lo: 0, hi: srTop, ticks: [0, srTop / 2, srTop], series: ser('sr', true) });
     if (rec.kind === 'live') h += panel(rec, W, { id: 'sef', t: 'SEF95 del monitor (Hz)', lo: 0, hi: 30, ticks: [0, 10, 20, 30], series: ser('sef', true) });
+    if (rec.q) h += qPanels(rec, W);
     h += panel(rec, W, { id: 'emg', t: 'EMG (dB)', h: 80, lo: 25, hi: 60, ticks: [30, 45, 60], series: ser('emg', false) });
-    if (rec.R) h += panel(rec, W, { id: 'asym', t: 'Asimmetria: quota a sinistra (dedotta dai file)', h: 90, lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100], ref: 50, series: [{ v: rec.asym, ok: rec.asymOk, c: 'var(--s-prx)' }] });
+    if (rec.R && !rec.q) h += panel(rec, W, { id: 'asym', t: 'Asimmetria: quota a sinistra (dedotta dai file)', h: 90, lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100], ref: 50, series: [{ v: rec.asym, ok: rec.asymOk, c: 'var(--s-prx)' }] });
     h += panel(rec, W, { id: 'sqi', t: 'Qualità (SQI): sotto 50 numeri nascosti', h: 74, lo: 0, hi: 100, ticks: [0, 50, 100], ref: 50, series: ser('sqi', false) }) + axis(rec, W, true);
     host.innerHTML = h;
   }
   /* valori del tratto [a, b): solo campioni con segnale valido */
   function stats(rec, d, a, b) {
-    var i0 = lowerBound(rec.time, a), i1 = lowerBound(rec.time, b), bis = [], sr = [], sef = [], mf = [], emg = [], nok = 0, i, supp = 0;
+    var i0 = lowerBound(rec.time, a), i1 = lowerBound(rec.time, b), bis = [], sr = [], sef = [], mf = [], emg = [], sq = [], nok = 0, i, supp = 0;
     for (i = i0; i < i1; i++) {
       if (d.on[i] && fin(d.emg[i])) emg.push(d.emg[i]);
+      if (d.on[i] && fin(d.sqi[i])) sq.push(d.sqi[i]);
       if (!d.ok[i]) continue; nok++;
       if (fin(d.bis[i])) bis.push(d.bis[i]);
       if (fin(d.sr[i])) { sr.push(d.sr[i]); if (d.sr[i] > 0) supp++; }
       if (d.sef && fin(d.sef[i])) sef.push(d.sef[i]);
       if (d.mf && fin(d.mf[i])) mf.push(d.mf[i]);
     }
-    return { n: i1 - i0, valid: i1 > i0 ? 100 * nok / (i1 - i0) : NaN, bis: median(bis), q1: quant(bis, 0.25), q3: quant(bis, 0.75), sr: median(sr), srMax: sr.length ? maxOf(sr) : NaN, pSupp: sr.length ? 100 * supp / sr.length : NaN, sef: median(sef), mf: median(mf), emg: median(emg) };
+    return { n: i1 - i0, valid: i1 > i0 ? 100 * nok / (i1 - i0) : NaN, bis: median(bis), q1: quant(bis, 0.25), q3: quant(bis, 0.75), sr: median(sr), srMax: sr.length ? maxOf(sr) : NaN, pSupp: sr.length ? 100 * supp / sr.length : NaN, sef: median(sef), mf: median(mf), emg: median(emg), sqi: median(sq) };
   }
-  /* titolo che descrive il quadro, come nelle figure della letteratura */
-  function drawTitle(rec) {
-    var t = $('#eg-title'), e = $('#eg-desc'); if (!t) return;
-    var d = rec.dsa && rec.dsa[st.ch]; if (!d) { t.textContent = ''; e.textContent = ''; return; }
-    var v = view(rec), r = describe(d, v.a, v.b), mon = side(rec), sr = mon ? stats(rec, mon, v.a, v.b).sr : NaN, txt = headline(r, sr);
-    t.textContent = chName(rec.eeg.nch, st.ch) + ': ' + txt;
-    e.textContent = r.n ? 'Potenza fino a 20 Hz nel tratto visibile: ' + BANDS.map(function (b, i) { return b[0] + ' ' + nf(r.band[i]) + '%'; }).join(' · ') + (r.rej >= 1 ? ' · ' + nf(r.rej) + '% scartato per artefatti' : '') + '. Descrizione automatica, da confermare sul grafico.' : '';
+  /* ---------- riepilogo di un tratto (per la tabella, per gli avvisi e per il salvataggio nel caso) ---------- */
+  function bisSD(rec, d, a, b) {                   // deviazione standard delle mediane al minuto del BIS, solo con qualità sufficiente
+    var i0 = lowerBound(rec.time, a), i1 = lowerBound(rec.time, b), g = {}, i;
+    for (i = i0; i < i1; i++) if (d.ok[i] && fin(d.bis[i])) { var k = Math.floor(rec.time[i] / 60); (g[k] = g[k] || []).push(d.bis[i]); }
+    var m = Object.keys(g).map(function (k) { return median(g[k]); });
+    return m.length >= 5 ? sdOf(m) : NaN;
+  }
+  function summaryVals(rec, a, b) {
+    var v = {}, sides = [rec.L, rec.R].filter(function (x) { return x; }), ss = sides.map(function (d) { return stats(rec, d, a, b); });
+    function put(k, x, dec) { if (fin(x)) v[k] = Math.round(x * Math.pow(10, dec)) / Math.pow(10, dec); }
+    if (!sides.length) return v;
+    put('bis', meanOf(ss.map(function (x) { return x.bis; })), 0);
+    var srs = ss.map(function (x) { return x.sr; }).filter(fin); put('sr', srs.length ? Math.max.apply(null, srs) : NaN, 0);
+    put('sqi', meanOf(ss.map(function (x) { return x.sqi; })), 0);
+    put('sef', meanOf(ss.map(function (x) { return x.sef; })), 1);
+    put('emg', meanOf(ss.map(function (x) { return x.emg; })), 0);
+    put('bsd', meanOf(sides.map(function (d) { return bisSD(rec, d, a, b); })), 1);
+    if (rec.q) {
+      var qs = [0, 1].map(function (s) { return qWin(rec, s, a, b); }).filter(function (x) { return x && x.n >= 30; });      // almeno 5 minuti di EEG valido per lato
+      if (qs.length) {
+        put('adr', meanOf(qs.map(function (x) { return x.adr; })), 2); put('rav', meanOf(qs.map(function (x) { return x.rav; })), 1);
+        put('rit', Math.max.apply(null, qs.map(function (x) { return x.rit; })), 0); put('cont', meanOf(qs.map(function (x) { return x.cont; })), 0);
+      }
+      put('asy', qAsym(rec, a, b), 0);
+    }
+    if (rec.R && !fin(v.asy)) {                    // senza EEG grezzo: asimmetria del monitor, nella stessa scala (2 × quota a sinistra − 100)
+      var i0 = lowerBound(rec.time, a), i1 = lowerBound(rec.time, b), as = [];
+      for (var i = i0; i < i1; i++) if (rec.asymOk[i] && fin(rec.asym[i])) as.push(2 * rec.asym[i] - 100);
+      if (as.length >= 5) put('asy', median(as), 0);
+    }
+    return v;
+  }
+  /* avvisi del tratto visibile: le regole sono quelle di «Da guardare» (trend.js); l'alfa/delta si confronta con l'inizio della registrazione (finestre di 10 minuti) */
+  function findings(rec, a, b) {
+    var T = BT.trend, fl = T.eegFlags(summaryVals(rec, a, b), {});
+    if (rec.q) {
+      var vals = [], w, Tt = full(rec);
+      for (w = 0; w + 600 <= Tt; w += 600) { var qs = [0, 1].map(function (s) { return qWin(rec, s, w, w + 600); }).filter(function (x) { return x && x.n >= 12 && fin(x.adr); }); if (qs.length) vals.push(meanOf(qs.map(function (x) { return x.adr; }))); }
+      var dd = T.adrDrop(vals, 6); if (dd) fl.push(T.adrFlag(dd));
+    }
+    var rank = { crit: 0, warn: 1, info: 2 };
+    return fl.sort(function (x, y) { return rank[x.sev] - rank[y.sev]; });
+  }
+  function drawFind(rec) {
+    var host = $('#eg-find'); if (!host) return;
+    var v = view(rec), fl = findings(rec, v.a, v.b);
+    host.innerHTML = '<h4 style="margin-top:16px">Da guardare nel tratto visibile ' + BT.evBtn('eeg_find') + '</h4>' + (fl.length ? '<ul class="alerts">' + fl.map(function (f) {
+      return '<li class="al-' + f.sev + '"><span class="pill ' + (f.sev === 'info' ? 'new' : f.sev) + '">' + ({ crit: 'Attenzione', warn: 'Controllare', info: 'Nota' })[f.sev] + '</span><span class="al-t">' + esc(f.txt) + '</span><span class="lr">' + f.refs.map(function (r) { return BT.ui.refA(r); }).join('') + '</span></li>';
+    }).join('') + '</ul>' : '<p class="small">Nessun quadro fuori dai criteri nel tratto visibile. Con le sole derivazioni frontali questo non esclude crisi, ischemia o altre alterazioni: valgono la clinica e l\'EEG.</p>');
   }
   function drawSum(rec) {
     var host = $('#eg-sum'); if (!host) return;
@@ -622,12 +689,21 @@
         rows.map(function (r) { return '<tr><td>' + r[0] + '</td>' + s.map(function (x) { return '<td class="mono">' + r[1](x) + '</td>'; }).join('') + '</tr>'; }).join('') +
         (rec.R ? '<tr><td>Asimmetria mediana (quota a sinistra, dedotta dai file; 50 = lati uguali) ' + BT.evBtn('eeg_asym') + '</td><td class="mono" colspan="2">' + nf(median(as)) + '%' + (as.length ? ' (IQR ' + nf(quant(as, 0.25)) + '–' + nf(quant(as, 0.75)) + ')' : '') + '</td></tr>' : '') + '</tbody></table></div>';
     } else h = '<p class="small">Senza il file delle tendenze (.spa) non ci sono numeri del monitor.</p>';
+    if (rec.q) {
+      var qs = [rec.L, rec.R].map(function (d, s) { return d ? qWin(rec, s, v.a, v.b) : null; }).filter(function (x) { return x; });
+      var qr = [['Rapporto alfa/delta (mediano)', function (x) { return nf(x.adr, 2); }], ['Alfa relativa (mediana)', function (x) { return nf(x.ra) + '%'; }],
+        ['Variabilità dell\'alfa relativa (DS tra minuti)', function (x) { return nf(x.rav, 1) + ' punti %'; }], ['Ampiezza: margine inferiore – superiore (mediana)', function (x) { return nf(x.lo, 1) + ' – ' + nf(x.hi, 1) + ' µV'; }],
+        ['Epoche continue (margine inferiore ≥ 5 µV)', function (x) { return nf(x.cont) + '%'; }], ['Epoche ritmiche (da 0,5)', function (x) { return nf(x.rit) + '%'; }], ['EEG valido (epoche da 10 s)', function (x) { return nf(100 * x.n / Math.max(1, x.tot)) + '%'; }]];
+      var as = qAsym(rec, v.a, v.b);
+      h += '<div class="reg-w" style="margin-top:12px"><table class="reg"><thead><tr><th>Dall\'EEG grezzo ' + BT.evBtn('eeg_qeeg') + '</th>' + (rec.R ? '<th>Sinistra</th><th>Destra</th>' : '<th>Valore</th>') + '</tr></thead><tbody>' +
+        qr.map(function (r) { return '<tr><td>' + r[0] + '</td>' + qs.map(function (x) { return '<td class="mono">' + r[1](x) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        (rec.R ? '<tr><td>Asimmetria (potenza sinistra − destra, % della somma)</td><td class="mono" colspan="2">' + nf(as) + '%</td></tr>' : '') + '</tbody></table></div>';
+    }
     host.innerHTML = h;
   }
   function draw(rec) {
     var box = document.querySelector('#eeg-card .eg-charts'), W = Math.max(320, box ? box.clientWidth : $('#eeg-card').clientWidth - 40), v = view(rec);
-    var dbox = $('#eg-dsabox'); if (dbox) { drawDsa(rec, dbox.querySelector('canvas'), W); $('#eg-dsax').innerHTML = axis(rec, W, true); }
-    drawTitle(rec); drawTrends(rec, W); drawSum(rec);
+    drawFind(rec); drawTrends(rec, W); drawSum(rec);
     var w = $('#eg-win'); if (w) w.textContent = when(rec.t0 + v.a) + ' – ' + when(rec.t0 + v.b) + ' · ' + durTxt(v.b - v.a);
   }
   var rz = null;
@@ -636,5 +712,5 @@
   BT.hooks = BT.hooks || {};
   var prev = BT.hooks.eeg;
   BT.hooks.eeg = function () { if (prev) prev(); render(); };
-  BT.eeg = { parseLive: parseLive, parseHistory: parseHistory, parseStarts: parseStarts, segments: segments, segmentRec: segmentRec, parseHeader: parseHeader, makeEeg: makeEeg, dsaSync: dsaSync, describe: describe, headline: headline, fft: fft, stats: stats, tOfSample: tOfSample, demoFiles: demoFiles, loadFiles: loadFiles, readFiles: readFiles, useDemo: useDemo, setChannel: setChannel, render: render, state: st };
+  BT.eeg = { parseLive: parseLive, parseHistory: parseHistory, parseStarts: parseStarts, segments: segments, segmentRec: segmentRec, parseHeader: parseHeader, makeEeg: makeEeg, qeeg: qeegAsync, qSide: qSide, qWin: qWin, qAsym: qAsym, summaryVals: summaryVals, findings: findings, fft: fft, stats: stats, tOfSample: tOfSample, demoFiles: demoFiles, loadFiles: loadFiles, readFiles: readFiles, useDemo: useDemo, render: render, save: saveCase, state: st };
 })();

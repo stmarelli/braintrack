@@ -54,7 +54,7 @@
     r.v = o.txt !== undefined ? o.txt : g.v; r.num = g.v; r.t = g.t; r.age = X.ref - g.t;
     r.stale = r.age > (T.fresh[o.kind || g.e.k] || Infinity);                                      // soglia di «dato vecchio» dell'app (trend.js)
     var lv = 'none', a = o.key ? X.A[o.key] : null;
-    if (o.key) lv = a && (!o.only || o.only(g.v)) ? a.sev : 'ok';
+    if (o.key) lv = a && (!o.only || o.only(g.v)) ? a.sev : (o.soft ? 'none' : 'ok');   // soft: senza avviso resta «senza soglia», non «nella norma»
     r.lv = (r.stale && lv === 'ok') ? 'old' : lv;                                                  // un valore nella norma ma vecchio non è «verde»
     if (a && r.lv !== 'ok' && r.lv !== 'old' && r.lv !== 'none') r.why = a.txt;
     return r;
@@ -100,13 +100,20 @@
     // ossigenazione cerebrale: l'app non la registra
     B.oss = { title: 'Ossigenazione cerebrale', go: ['trend', 'Trend'], ev: [['os', 'PbtO₂ e NIRS']], nd: 'Nessun dato: l\'app non registra PbtO₂ né NIRS.', rows: [] };
 
-    // attività elettrica (BIS inserito nel Trend; la densitometria non si salva nel caso)
+    // attività elettrica: BIS inserito a mano nel Trend o riepiloghi orari salvati dalla scheda EEG (BIS)
+    var eg = function (k) { return function (v) { return v[k]; }; };
     B.eeg = { title: 'Attività elettrica', go: ['eeg', 'EEG (BIS)'], ev: [['os', 'EEG continuo'], ['no', 'BIS']],
-      nd: 'Nessun dato BIS: inseriscilo nel Trend. La densitometria si guarda nella scheda EEG (BIS).',
-      note: 'Per il BIS non c\'è un cut-off in letteratura per il cerebroleso. La densitometria resta nella scheda EEG (BIS) e non si salva nel caso.', rows: [
-      R({ label: 'BIS', got: last(X, ['bis'], function (v) { return v.bis; }), dec: 0, spark: ser(X, ['bis'], function (v) { return v.bis; }) }),
-      R({ label: 'Rapporto di soppressione', got: last(X, ['bis'], function (v) { return v.sr; }), unit: '%', dec: 0 }),
-      R({ label: 'Qualità del segnale (SQI)', got: last(X, ['bis'], function (v) { return v.sqi; }), unit: '%', dec: 0 })] };
+      nd: 'Nessun dato BIS: carica l\'esportazione del monitor nella scheda EEG (BIS) e salva il riepilogo, oppure inserisci il BIS nel Trend.',
+      note: 'Per il BIS non c\'è un cut-off in letteratura per il cerebroleso. Gli indici dall\'EEG (alfa/delta, ritmicità, asimmetria, continuità) vengono dal riepilogo orario salvato dalla scheda EEG (BIS): sono segnali per fare un EEG, non una diagnosi.', rows: [
+      R({ label: 'BIS', got: last(X, ['bis'], eg('bis')), dec: 0, key: 'eeg_sed', soft: true, spark: ser(X, ['bis'], eg('bis')) }),
+      R({ label: 'Rapporto di soppressione', got: last(X, ['bis'], eg('sr')), unit: '%', dec: 0, key: 'eeg_sr' }),
+      R({ label: 'SEF95', got: last(X, ['bis'], eg('sef')), unit: 'Hz', dec: 1, key: 'eeg_nc', soft: true, opt: true }),
+      R({ label: 'Rapporto alfa/delta', got: last(X, ['bis'], eg('adr')), dec: 2, key: 'eeg_adr', soft: true, opt: true, spark: ser(X, ['bis'], eg('adr')) }),
+      R({ label: 'Variabilità dell\'alfa relativa', got: last(X, ['bis'], eg('rav')), unit: 'punti %', dec: 1, opt: true }),
+      R({ label: 'Ritmicità (epoche regolari)', got: last(X, ['bis'], eg('rit')), unit: '%', dec: 0, key: 'eeg_rit', opt: true }),
+      R({ label: 'Asimmetria tra i lati', got: last(X, ['bis'], eg('asy')), unit: '%', dec: 0, key: 'eeg_asy', opt: true }),
+      R({ label: 'Continuità del tracciato', got: last(X, ['bis'], eg('cont')), unit: '%', dec: 0, key: 'eeg_cont', opt: true }),
+      R({ label: 'Qualità del segnale (SQI)', got: last(X, ['bis'], eg('sqi')), unit: '%', dec: 0 })] };
 
     // clinica e pupille
     var gl = last(X, ['gcs'], function (v) { return T.gcsTotal(v); }), gv = gl && gl.e.v;

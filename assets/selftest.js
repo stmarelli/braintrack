@@ -22,7 +22,7 @@
     ok(c.entries.every(function (e) { return e.t.slice(0, 4) === '2000'; }), 'nessuna data di calendario reale: tutto in giornate');
     ok(S.dayOf(c.entries[0].t) === 1 && S.dayOf(c.entries[c.entries.length - 1].t) >= 7, 'giornate da G' + S.dayOf(c.entries[0].t) + ' a G' + S.dayOf(c.entries[c.entries.length - 1].t));
     ok(S.mk(3, '14:30') === '2000-01-03T14:30' && S.hmOf(S.mk(3, '14:30')) === '14:30', 'giornata e ora convertite in modo reversibile');
-    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 25, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 32, 'grafici disegnati: ' + document.querySelectorAll('#tab-trend .tp-c svg').length);
     ok(document.querySelectorAll('#tab-trend .tp-c svg path.sl').length >= 12, 'grafici con serie');
     ok(/G\d/.test(document.querySelector('#tab-trend .tp-c svg').textContent), 'asse x con giornate (G1, G2…)');
     ok(document.querySelectorAll('#tr-tiles .gt').length === 22, 'riquadri ultimi valori: 22');
@@ -265,7 +265,7 @@
     var ce = S.cur().entries.filter(function (e) { return e.k === 'co2rx'; })[0], he = S.cur().entries.filter(function (e) { return e.k === 'hd'; })[0];
     ok(S.cur().entries.length === nb + 2 && ce && ce.v.cox >= -1 && ce.v.cox <= 1 && ce.t.slice(0, 4) === '2000' && he && he.v.prx >= -1 && he.v.prx <= 1 && he.v.dose >= 0 && he.v.thr === 18 && he.v.cpp > 40 && he.v.dur >= 600, 'sintesi salvata: CO2Rx ' + (ce && ce.v.cox) + ' e ICP/PRx/CPP (PRx ' + (he && he.v.prx) + ', CPP ' + (he && he.v.cpp) + ', dose ' + (he && he.v.dose) + ', durata ' + (he && he.v.dur) + ' min)');
     BT.showTab('trend', true); BT.trend.render();
-    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 25 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl') && !!document.querySelector('#tab-trend [data-pid="prx"] path.sl, #tab-trend [data-pid="prx"] circle') && !!document.querySelector('#tab-trend [data-pid="cppo"]'), 'nei trend compaiono i pannelli CO2Rx, PRx, ICP sopra soglia e CPP/CPPopt');
+    ok(document.querySelectorAll('#tab-trend .tp-c svg').length === 32 && !!document.querySelector('#tab-trend [data-pid="co2rx"] path.sl') && !!document.querySelector('#tab-trend [data-pid="prx"] path.sl, #tab-trend [data-pid="prx"] circle') && !!document.querySelector('#tab-trend [data-pid="cppo"]'), 'nei trend compaiono i pannelli CO2Rx, PRx, ICP sopra soglia e CPP/CPPopt');
     S.addEntry('co2rx', S.mk(9, '09:00'), { cox: 0.1, coxp: 20, dur: 300 });
     S.addEntry('hd', S.mk(9, '09:00'), { prx: 0.4, prxp: 70, cpp: 62, cppopt: 74, pcti: 30, dose: 5, thr: 22, dur: 600 });
     var al = BT.trend.alerts();
@@ -779,20 +779,23 @@
       var d = new Int16Array(sec * 128 * nch); for (var k = 0; k < sec * 128; k++) for (var c = 0; c < nch; c++) { var v = amp * Math.sin(2 * Math.PI * f * k / 128); if (mod) v = mod(v, k, c); d[k * nch + c] = Math.round(v / 0.05 - 3000); }
       return { kind: 'live', step: 1, t0: 0, time: new Float64Array(0), eeg: E.makeEeg(d.buffer, { nch: nch, fs: 128, gain: [0.05, 0.05, 0.05, 0.05], off: [-3000, -3000, -3000, -3000] }, 'r4a') };
     }
-    var r1 = sine(20, 10, 50, 2);
-    var d1 = E.dsaSync(r1, 0), mid = 3, top = 0, tot = 0; for (i = 0; i < d1.nb; i++) { tot += d1.pow[mid * d1.nb + i] * d1.df; if (d1.pow[mid * d1.nb + i] > d1.pow[mid * d1.nb + top]) top = i; }
-    var q1 = E.describe(d1, 0, 20);
-    ok(d1.ncol === 7 && d1.df === 0.25 && Math.abs(top * d1.df - 10) <= 1 && q1.band[2] > 95 && d1.rej === 0, 'multitaper (tratti di 3 s): un seno a 10 Hz sta a 10 Hz, potenza in alfa ' + q1.band[2].toFixed(0) + '%, niente scartato');
-    ok(Math.abs(tot - 1250) < 60, 'scala e potenza totale = varianza del segnale (' + tot.toFixed(0) + ' µV² per un seno di 50 µV)');
-    ok(Math.abs(q1.peak - 10) <= 1 && /alfa o fusi/.test(E.headline(q1, 0)) && /soppressione/.test(E.headline(q1, 30)), 'titolo: picco alfa riconosciuto; con SR alto prevale la soppressione');
-    var q0 = E.describe(E.dsaSync(sine(20, 10, 1.5, 2), 0), 0, 20);
-    ok(q0.low && q0.peak === null && /voltaggio molto basso/.test(E.headline(q0, NaN)), 'sotto 2 µV efficaci: nessuna banda interpretata');
-    var seed = 5, noisy = sine(60, 2, 30, 2, function (v) { seed = (seed * 16807) % 2147483647; return v + (seed / 2147483647 - 0.5) * 6; }), qd = E.describe(E.dsaSync(noisy, 0), 0, 60);
-    ok(qd.band[0] > 90 && qd.peak === null && /senza picco/.test(E.headline(qd, NaN)), 'titolo: sole onde lente, senza picco alfa o fusi');
-    var r2 = sine(20, 10, 30, 2, function (v, k, c) { return c === 1 ? 0 : (k === 1280 ? 600 : v); }), d2 = E.dsaSync(r2, 0), d3 = E.dsaSync(r2, 1);
-    ok(d2.rej > 0 && d2.rej < 40 && d3.rej === 100 && E.describe(d3, 0, 20).n === 0, 'tratti con artefatto scartati (' + d2.rej.toFixed(0) + '%) e canale piatto lasciato vuoto');
-    var two = E.describe(E.dsaSync(sine(20, 3, 20, 2, function (v, k) { return v + 10 * Math.sin(2 * Math.PI * 16 * k / 128); }), 0), 0, 20);
-    ok(Math.abs(two.band[0] - 80) < 4 && Math.abs(two.band[3] - 20) < 4, 'bande: 80% delta e 20% beta come nel segnale (' + two.band[0].toFixed(0) + ' e ' + two.band[3].toFixed(0) + ')');
+    // indici dall'EEG grezzo (segnali sintetici: valori inventati)
+    function unitQ() {
+      var seed = 5; function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; }
+      var recA = sine(60, 10, 50, 2), recB = sine(60, 3, 20, 2, function (v) { return v + rnd() * 6; }), recC = sine(60, 10, 30, 2, function (v, k, c) { return c === 1 ? 0 : v; });
+      var recD = sine(360, 10, 40, 4, function (v, k, c) { return c < 2 ? v : v / 2; }), recE = sine(60, 10, 30, 2, function (v, k) { return (k >= 1280 && k < 1280 + 512) ? 600 : v; });
+      function run(r) { r.q = null; return E.qeeg(r, function () {}, function () { return false; }).then(function (q) { r.q = q; return r; }); }
+      return Promise.all([run(recA), run(recB), run(recC), run(recD), run(recE)]).then(function () {
+        var a = recA.q.ch[0], b = recB.q.ch[0], c1 = recC.q.ch[1], d = recD;
+        ok(recA.q.ne === 6 && a.ok[2] === 1 && a.pa[2] / a.pd[2] > 10 && a.rhy[2] > 0.9, 'seno a 10 Hz: alfa nettamente sopra il delta (alfa/delta ' + (a.pa[2] / a.pd[2]).toFixed(0) + ') e ritmicità ' + a.rhy[2].toFixed(2));
+        ok(a.lo[2] > 80 && a.lo[2] < 110 && a.hi[2] < 110, 'ampiezza: picco-picco di un seno di 50 µV ≈ 100 µV (margini ' + a.lo[2].toFixed(0) + '–' + a.hi[2].toFixed(0) + ')');
+        ok(b.ok[2] === 1 && b.pa[2] / b.pd[2] < 0.2 && b.rhy[2] < 0.5, 'onda lenta a 3 Hz con rumore: alfa/delta < 0,2 e ritmicità sotto 0,5 (' + b.rhy[2].toFixed(2) + ')');
+        ok(c1.ok.every(function (x) { return x === 0; }), 'canale piatto: nessuna epoca valida');
+        var as = E.qAsym(recD, 0, 360);
+        ok(recD.q.nch === 4 && Math.abs(as - 60) < 3, 'asimmetria: sinistra 40 µV e destra 20 µV → 60% (' + as.toFixed(1) + ')');
+        ok(recE.q.ch[0].ok[1] === 1 && recE.q.ch[0].ok[2] === 1, 'artefatto di 600 µV in una finestra: l\'epoca resta valida con le altre tre');
+      });
+    }
 
     function w8(a) { return a.map(function (x) { return String(x).padStart(8); }).join('|'); }
     var nm = ['SR12', 'SEF08', 'MEDFRQ08', 'DB13U01', 'TOTPOW08', 'EMGLOW01', 'SQI10', 'ASYM09'];
@@ -815,33 +818,53 @@
 
     S.createCase('BT-EEG', 'TBI'); BT.showTab('eeg', true); E.render();
     function F(data, name) { return new File([data], name); }
-    return E.loadFiles([F(demo.spa, 'L1.spa'), F(demo.hdr, 'L1.h_a'), F(demo.raw, 'L1.r4a'), F(hist, 'H1.spa'), F('BISx Start Case Date/Time: 01/03/2000 10:20:10\n', 'H1.m_a'), F('x', 'note.txt')]).then(function () {
+    return unitQ().then(function () { return E.loadFiles([F(demo.spa, 'L1.spa'), F(demo.hdr, 'L1.h_a'), F(demo.raw, 'L1.r4a'), F(hist, 'H1.spa'), F('BISx Start Case Date/Time: 01/03/2000 10:20:10\n', 'H1.m_a'), F('x', 'note.txt')]); }).then(function () {
       var st = E.state, rec = st.recs[0].rec, card = document.getElementById('eeg-card');
-      function title(a, b) { st.view = a === null ? null : { a: a, b: b }; E.render(); return document.getElementById('eg-title').textContent; }
       ok(st.recs.length === 4 && st.recs[0].live && st.sel === 0 && /^EEG completo/.test(st.recs[0].label) && /^Storico/.test(st.recs[1].label), 'caricamento: registrazione con EEG per prima, poi le registrazioni dello storico (' + st.recs.length + ')');
-      ok(card.querySelectorAll('.eg-side').length === 2 && /dedotti dai file/.test(card.querySelector('.cx-lim').textContent) && /dedotta dai file/.test(document.getElementById('eg-trends').textContent) && /dedotta dai file/.test(document.getElementById('eg-sum').textContent), 'avviso su sinistra e destra: accanto al menu del canale, ai numeri, all\'asimmetria e nei limiti');
-      ok(rec.dsa[0] && rec.dsa[0].ncol === 719 && !rec.dsa[1] && card.querySelectorAll('canvas.eg-dsa').length === 1 && card.querySelectorAll('#eg-trends svg').length === 7 && !card.querySelector('#eg-raw'), 'un solo canale: una densitometria e i numeri del monitor, senza tracciato grezzo');
-      var t1 = title(0, 590), t2 = title(600, 1200), t3 = title(1200, 1800);
-      ok(/canale 1/.test(t1) && /onde lente e delta con attività a 1[234]/.test(t1) && /soppressione/.test(t2) && /con attività/.test(t3), 'titolo sui tre blocchi simulati: ' + t1 + ' | ' + t2);
+      ok(rec.q && rec.q.ne === 240 && card.querySelectorAll('.eg-side').length === 1 && /dedotti dai file/.test(card.querySelector('.cx-lim').textContent), 'avviso su sinistra e destra: una volta accanto ai grafici e tra i limiti');
+      ok(!card.querySelector('canvas') && /densitometr/i.test(card.textContent) === false && card.querySelectorAll('#eg-trends svg').length === 10 && !card.querySelector('#eg-raw'), 'niente densitometria né tracciato grezzo: ' + card.querySelectorAll('#eg-trends svg').length + ' pannelli e asse (monitor e indici dall\'EEG)');
       var s = E.stats(rec, rec.L, 600, 1200), s0 = E.stats(rec, rec.L, 0, 600);
       ok(s.sr > 50 && s0.sr < 5, 'simulazione: soppressione alta nel secondo blocco (' + s.sr.toFixed(0) + '%) e assente nel primo');
-      ok(s0.valid > 95 && s0.valid < 100 && rec.dsa[0].rej > 0, 'artefatto: escluso dai numeri (' + s0.valid.toFixed(0) + '% valido) e dalla densitometria');
+      ok(s0.valid > 95 && s0.valid < 100, 'artefatto: escluso dai numeri (' + s0.valid.toFixed(0) + '% valido)');
       ok(Math.abs(E.tOfSample(rec, 12800) - 100) < 1e-9, 'tempo dell\'EEG allineato alle tendenze');
-      title(null); document.getElementById('eg-in').click(); var v1 = st.view && st.view.b - st.view.a;
-      document.getElementById('eg-all').click();
-      ok(Math.abs(v1 - 900) < 2 && st.view === null, 'ingrandimento e ritorno a tutta la registrazione');
-      return E.setChannel(2);
-    }).then(function () {
-      var st = E.state, rec = st.recs[0].rec, card = document.getElementById('eeg-card');
-      st.view = { a: 1200, b: 1800 }; E.render(); var tr = document.getElementById('eg-title').textContent; st.view = null;
-      ok(rec.dsa[2] && card.querySelectorAll('canvas.eg-dsa').length === 1 && /Destra · canale 3/.test(tr) && /senza picco/.test(tr), 'cambio di canale: a destra nel terzo blocco i fusi spariscono (' + tr + ')');
+      var v0 = E.summaryVals(rec, 0, 600), v1 = E.summaryVals(rec, 600, 1200), v2 = E.summaryVals(rec, 1200, 1800), v3 = E.summaryVals(rec, 1800, 2400);
+      ok(v3.rit > 80 && (v0.rit === undefined || v0.rit < 30) && v3.asy > 40 && v2.asy > 20 && v3.sef < 8 && v3.bsd > 5, 'quarto blocco (crisi simulata a sinistra): ritmicità ' + v3.rit + '%, asimmetria ' + v3.asy + '%, SEF ' + v3.sef + ' Hz; primo blocco senza ritmicità');
+      function fx(v) { return BT.trend.eegFlags(v, {}).map(function (f) { return f.key; }).join(','); }
+      ok(/eeg_sr/.test(fx(v1)) && !/eeg_rit/.test(fx(v0)) && /eeg_rit/.test(fx(v3)) && /eeg_asy/.test(fx(v3)) && /eeg_nc/.test(fx(v3)), 'avvisi: soppressione nel secondo blocco; ritmicità, asimmetria e quadro tipo stato non convulsivo nel quarto (' + fx(v3) + ')');
+      st.view = { a: 1800, b: 2400 }; E.render(); var fl = document.getElementById('eg-find').textContent;
+      ok(/Attività ritmica regolare/.test(fl) && /EEG standard o continuo/.test(fl) && /Asimmetria tra i lati/.test(fl) && document.querySelectorAll('#eg-find .alerts li').length >= 3, 'riquadro «Da guardare» del tratto visibile con sospetto e cosa fare'); st.view = null;
+      ok(card.querySelector('#eg-save') && document.getElementById('eg-day') && !S.cur().entries.length, 'salvataggio nel caso: pulsante presente, niente salvato prima del clic');
+      document.getElementById('eg-day').value = '2'; document.getElementById('eg-hm').value = '09:00'; document.getElementById('eg-save').click();
+      var en = S.cur().entries.filter(function (e) { return e.k === 'bis'; });
+      ok(en.length === 1 && en[0].v.dur === 40 && en[0].v.ini === 540 && en[0].v.adr !== undefined && en[0].v.rit !== undefined && en[0].v.asy !== undefined && en[0].v.sef !== undefined && S.dayOf(en[0].t) === 2 && S.hmOf(en[0].t) === '09:20', 'riepilogo orario salvato: G2 alle 09:20 (metà del tratto), con ' + Object.keys(en[0] ? en[0].v : {}).length + ' valori');
+      document.getElementById('eg-save').click();
+      ok(S.cur().entries.filter(function (e) { return e.k === 'bis'; }).length === 1, 'risalvando la stessa registrazione il riepilogo viene sostituito, non duplicato');
+      S.addEntry('bis', S.mk(2, '07:00'), { bis: 50, sr: 3 });
+      ok(S.cur().entries.filter(function (e) { return e.k === 'bis'; }).length === 2, 'un BIS inserito a mano resta distinto dai riepiloghi orari');
+      document.getElementById('eg-save').click();
+      ok(S.cur().entries.filter(function (e) { return e.k === 'bis'; }).length === 2, 'e non viene toccato da un nuovo salvataggio');
+      // avvisi del caso (Da guardare): riepiloghi inventati
+      function setBis(vals, icp) {
+        var c = S.cur(); c.entries = c.entries.filter(function (e) { return e.k !== 'bis' && e.k !== 'ghost' && e.k !== 'hd'; });
+        vals.forEach(function (v, i) { S.addEntry('bis', S.mk(3, (10 + i) + ':30'), v); });
+        if (icp !== undefined) S.addEntry('ghost', S.mk(3, (10 + vals.length - 1) + ':00'), { icp: icp });
+        return BT.trend.alerts().map(function (a) { return a.key; });
+      }
+      var k1 = setBis([{ bis: 22, sr: 35 }]), k2 = setBis([{ bis: 68, sr: 0 }], 28), k3 = setBis([{ bis: 33, sr: 0 }]), k4 = setBis([{ bis: 3, sr: 95 }]);
+      ok(k1.indexOf('eeg_sr') >= 0 && k2.indexOf('eeg_sed') >= 0 && k2.indexOf('eeg_sr') < 0 && k3.indexOf('eeg_sed') >= 0 && k4.indexOf('eeg_lo') >= 0, 'Da guardare: soppressione, sedazione superficiale con ICP 28, sedazione profonda, attività quasi assente');
+      var k5 = setBis([{ bis: 68, sr: 0 }], 15), k6 = setBis([{ bis: 45, rit: 60, asy: -55, cont: 60, sef: 7, bsd: 12 }]);
+      ok(k5.indexOf('eeg_sed') < 0 && ['eeg_rit', 'eeg_asy', 'eeg_cont', 'eeg_nc'].every(function (k) { return k6.indexOf(k) >= 0; }), 'con ICP normale nessun avviso sulla sedazione; ritmicità, asimmetria, discontinuità e quadro SEF/BIS variabile dai riepiloghi');
+      var k7 = setBis([{ bis: 45, adr: 1.0 }, { bis: 45, adr: 0.96 }, { bis: 45, adr: 0.8 }, { bis: 45, adr: 0.78 }, { bis: 45, adr: 0.75 }]), k8 = setBis([{ bis: 45, adr: 1.0 }, { bis: 45, adr: 0.96 }, { bis: 45, adr: 0.8 }, { bis: 45, adr: 1.0 }, { bis: 45, adr: 0.75 }]);
+      ok(k7.indexOf('eeg_adr') >= 0 && k8.indexOf('eeg_adr') < 0, 'calo dell\'alfa/delta: avviso solo se gli ultimi tre valori sono tutti oltre il 10% sotto la base');
+      BT.showTab('eeg', true); E.render();
       var sel = document.getElementById('eg-sel'); sel.value = '1'; sel.onchange();
-      ok(card.querySelectorAll('canvas.eg-dsa').length === 0 && /Non ci sono EEG grezzo/.test(card.textContent) && card.querySelectorAll('#eg-trends svg').length === 6, 'storico: nessuna densitometria e spiegazione a video');
+      ok(card.querySelectorAll('canvas').length === 0 && /Non ci sono EEG grezzo/.test(card.textContent) && card.querySelectorAll('#eg-trends svg').length === 6 && !document.getElementById('eg-prog'), 'storico: nessun indice dall\'EEG e spiegazione a video');
       function pick(n) { var e = document.getElementById('eg-sel'); e.value = n; e.onchange(); }
       var hs = [1, 2, 3].map(function (k) { pick(String(k)); return { two: !!E.state.recs[k].rec.R, n: card.querySelectorAll('.eg-side').length, lim: card.querySelector('.cx-lim').textContent }; });
       ok(hs.some(function (x) { return x.two; }) && hs.some(function (x) { return !x.two; }) && hs.every(function (x) { return x.two ? x.n === 1 && /«RIGHT»/.test(x.lim) : x.n === 0 && !/dedott/.test(x.lim); }), 'storico: avviso solo quando compaiono entrambi i lati (' + hs.map(function (x) { return x.two ? 'due lati' : 'un lato'; }).join(', ') + ')');
+      var hsum = E.summaryVals(E.state.recs[2].rec, 0, 1200);
+      ok(hsum.bis !== undefined && hsum.sqi !== undefined && hsum.adr === undefined && hsum.sef === undefined, 'storico: il riepilogo ha BIS, soppressione, qualità ed EMG ma non alfa/delta né SEF');
       pick('1');
-      ok(!JSON.stringify(S.state().cases['BT-EEG']).match(/bis|sef|eeg_/i) && S.state().cases['BT-EEG'].entries.length === 0, 'nulla viene salvato nel caso');
       return E.loadFiles([F(demo.spa, 'L2.spa')]).then(function () {
         ok(!E.state.recs[0].rec.eeg && card.querySelectorAll('.eg-side').length === 1 && /dedotti dai file/.test(card.querySelector('.cx-lim').textContent), 'Live Data senza EEG grezzo: l\'avviso su sinistra e destra compare comunque');
         return E.loadFiles([F('x', 'a.txt')]);
@@ -894,7 +917,7 @@
     S.addEntry('bis', S.mk(3, '12:00'), { bis: 47, sr: 8, sqi: 95 }); BT.showTab('sintesi', true);
     ok(dot('NPi sinistra') === 'old' && dot('Vm ACM sinistra') === 'old' && dot('Vm ACM destra') === 'warn' && dot('CPP') === 'crit', 'dati vecchi: nella norma diventa grigio, fuori norma resta colorato');
     ok(/dato vecchio/.test(rowOf('Vm ACM destra').querySelector('.sn-age').textContent) && rowOf('Vm ACM destra').querySelector('.sn-age.stale') && tileLv('G · Glicemia') === 'old', 'dato vecchio dichiarato con l\'età (rispetto all\'ultima misura)');
-    ok(dot('BIS') === 'none' && host().querySelector('.sn-card.s-none') && !host().querySelector('.sn-card.s-nd .sn-rows'), 'BIS senza soglia: scheda «Senza soglia» e non «Nessun dato»');
+    ok(dot('BIS') === 'none' && dot('Rapporto di soppressione') === 'ok' && !host().querySelector('.sn-card.s-nd .sn-rows'), 'BIS senza soglia («Senza soglia»), soppressione sotto 10% nella norma, scheda non «Nessun dato»');
     var rendered = JSON.stringify(S.cur()), n = S.cur().entries.length;
     BT.sintesi.render();
     ok(JSON.stringify(S.cur()) === rendered && rendered.replace(/"id":"[^"]*"|"m":\d+/g, '').length > 0 && S.cur().entries.length === n && before !== rendered, 'la pagina non salva nulla nel caso: le misure restano quelle inserite');
