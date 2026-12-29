@@ -921,6 +921,19 @@
     var rendered = JSON.stringify(S.cur()), n = S.cur().entries.length;
     BT.sintesi.render();
     ok(JSON.stringify(S.cur()) === rendered && rendered.replace(/"id":"[^"]*"|"m":\d+/g, '').length > 0 && S.cur().entries.length === n && before !== rendered, 'la pagina non salva nulla nel caso: le misure restano quelle inserite');
+    // integrazione tra schede: temperatura e CPP del Cruscotto (hd) arrivano in Trend e Sintesi senza reinserirli
+    S.deleteCase('BT-SN'); S.createCase('BT-INT', 'TBI');
+    S.addEntry('hd', S.mk(1, '09:00'), { ini: 0, temp: 38.9, cpp: 52, icp: 24, dur: 600 });
+    S.addEntry('co2rx', S.mk(1, '10:00'), { ini: 0, cox: 0.1, etco2: 33, icp: 20, dur: 600 });
+    BT.showTab('sintesi', true);
+    ok(tileLv('T · Temperatura') === 'warn' && tileLv('A · CPP') === 'crit' && dot('CPP') === 'crit', 'Sintesi: temperatura e CPP del Cruscotto compaiono nelle tessere GHOST-CAP e nella pressione intracranica');
+    var ak = BT.trend.alerts().map(function (x) { return x.key; });
+    ok(ak.indexOf('temp') >= 0 && ak.indexOf('cpp') >= 0, 'Trend «Da guardare»: temperatura e CPP del Cruscotto generano gli avvisi');
+    BT.showTab('trend', true);
+    var tp = Array.prototype.filter.call(document.querySelectorAll('#tr-ghost .tp'), function (x) { return x.getAttribute('data-pid') === 'temp' || x.getAttribute('data-pid') === 'paco2'; });
+    ok(tp.length === 2 && tp.every(function (x) { return x.querySelectorAll('circle').length > 0; }), 'Trend: i grafici di temperatura e EtCO2 mostrano i punti presi da Cruscotto e CO2Rx');
+    ok(S.cur().entries.length === 2, 'nessuna voce duplicata nel caso');
+    S.deleteCase('BT-INT'); S.setCurrent('ESEMPIO-SAH'); BT.showTab('sintesi', true);
     // i collegamenti portano alla scheda giusta
     host().querySelector('.sn-card [data-go="cruscotto"]').click();
     ok(!document.getElementById('tab-cruscotto').hidden && document.getElementById('tab-sintesi').hidden, 'collegamento «→ scheda Cruscotto»');

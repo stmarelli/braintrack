@@ -76,12 +76,11 @@
 
     // pressione intracranica
     var icp = last(X, ['ghost', 'hd'], function (v) { return v.icp; });
-    var cG = last(X, ['ghost'], function (v) { return T.cpp(v); });
-    var cH = cG ? null : last(X, ['hd'], function (v) { return v.cpp; });
+    var cG = last(X, ['ghost', 'hd'], function (v) { return T.cpp(v); }), cH = null;      // CPP da MAP − ICP (GHOST-CAP) oppure già calcolato dal Cruscotto: vale l'ultimo
     var onMax = last(X, ['onsd'], function (v) { return maxOf([v.onsdR, v.onsdL]); });
     B.pres = { title: 'Pressione intracranica', go: ['cruscotto', 'Cruscotto'], ev: [['st', 'ICP e CPP'], ['os', 'P2/P1 e ONSD']], rows: [
       R({ label: 'ICP', got: icp, unit: 'mmHg', dec: 0, spark: ser(X, ['ghost', 'hd'], function (v) { return v.icp; }) }),
-      R({ label: 'CPP', got: cG || cH, unit: 'mmHg', dec: 0, key: cG ? 'cpp' : undefined, spark: ser(X, ['ghost'], function (v) { return T.cpp(v); }) }),
+      R({ label: 'CPP', got: cG || cH, unit: 'mmHg', dec: 0, key: cG ? 'cpp' : undefined, spark: ser(X, ['ghost', 'hd'], function (v) { return T.cpp(v); }) }),
       R({ label: 'ICP sopra soglia, quota del tempo', got: last(X, ['hd'], function (v) { return v.pcti; }), unit: '%', dec: 0, opt: true }),
       R({ label: 'P2/P1 (onda ICP)', got: last(X, ['wave'], function (v) { return v.p2p1; }), dec: 2, key: 'p2p1', opt: true }),
       R({ label: 'ONSD, il maggiore dei due occhi', got: onMax, unit: 'mm', dec: 1, key: 'onsd', opt: true })] };
@@ -139,7 +138,7 @@
 
     // controllo sistemico: stesse tessere e stessi riferimenti del Trend
     function g(k) { return function (v) { return v[k]; }; }
-    var gh = function (k, fn) { return last(X, ['ghost'], fn || g(k)); };
+    var gh = function (k, fn) { return last(X, ['ghost', 'hd', 'co2rx'], fn || g(k)); };   // anche temperatura e CPP dal Cruscotto, EtCO2 dal CO2Rx
     var TILES = [['G · Glicemia', 'glu', 'mg/dL', 0, 'glu', '80–180'], ['H · Emoglobina', 'hb', 'g/dL', 1, 'hb', '7–9 incerto'], ['O · SpO2', 'spo2', '%', 0, 'spo2', '94–97'],
       ['S · Sodio', 'na', 'mEq/L', 0, 'na', '135–155'], ['T · Temperatura', 'temp', '°C', 1, 'temp', '< 38,0'], ['C · RASS', 'rass', '', 0, undefined, 'da protocollo'],
       ['A · MAP', 'map', 'mmHg', 0, 'map', '≥ 80'], ['A · CPP', 'cpp', 'mmHg', 0, 'cpp', '≥ 60'], ['P · PaCO2', 'paco2', 'mmHg', 0, 'paco2', '35–45']];

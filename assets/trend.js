@@ -32,7 +32,7 @@
     if (v.pupL === 'u' || v.pupR === 'u' || v.pupL === undefined || v.pupR === undefined) return null;
     return t - ((v.pupL === 'n' ? 1 : 0) + (v.pupR === 'n' ? 1 : 0));
   }
-  function cpp(v) { return (v.map !== undefined && v.icp !== undefined) ? v.map - v.icp : null; }
+  function cpp(v) { return (v.map !== undefined && v.icp !== undefined) ? v.map - v.icp : (v.map === undefined && v.cpp !== undefined ? v.cpp : null); }   // senza MAP si usa il CPP già calcolato dal Cruscotto
   function pi(v) { return (v.vs !== undefined && v.vd !== undefined && v.vm) ? (v.vs - v.vd) / v.vm : null; }
   /* stima non invasiva di CPP e ICP dal Doppler dell'ACM (Czosnyka 1998): CPPe = MAP × Vd / Vm + 14; ICPe = MAP − CPPe. È una stima, non una misura */
   function ncpp(v) { return (v.map !== undefined && v.vd !== undefined && v.vm) ? v.map * v.vd / v.vm + 14 : null; }
@@ -114,8 +114,15 @@
 
   /* ---------- selezione dati ---------- */
   function entries(k) { var c = curCase(); return c ? c.entries.filter(function (e) { return e.k === k; }) : []; }
+  /* Le misure di G-H-O-S-T-C-A-P-P arrivano anche da altre schede: temperatura, ICP e CPP dal Cruscotto (hd, riepiloghi), EtCO2 dal CO2Rx. Così compaiono nei grafici e nelle tessere senza doverle reinserire. */
+  function entriesOf(k) {
+    if (k !== 'ghost') return entries(k);
+    var c = curCase(); if (!c) return [];
+    return c.entries.filter(function (e) { return e.k === 'ghost' || e.k === 'hd' || e.k === 'co2rx'; }).map(function (e, i) { return { e: e, i: i, t: S.parseT(e.t) }; })
+      .sort(function (a, b) { return a.t - b.t || a.i - b.i; }).map(function (x) { return x.e; });
+  }
   function seriesPts(kindName, s, filter) {
-    return entries(kindName).filter(function (e) { return !filter || filter(e); }).map(function (e) { return { t: S.parseT(e.t), v: s.f(e), e: e }; }).filter(function (p) { return p.v !== null && p.v !== undefined && isFinite(p.v); });
+    return entriesOf(kindName).filter(function (e) { return !filter || filter(e); }).map(function (e) { return { t: S.parseT(e.t), v: s.f(e), e: e }; }).filter(function (p) { return p.v !== null && p.v !== undefined && isFinite(p.v); });
   }
   function domain() {
     var c = S.cur(), ts = c ? c.entries.map(function (e) { return S.parseT(e.t); }) : [];
@@ -218,7 +225,7 @@
 
   /* ---------- tessere "ultimi valori" ---------- */
   function lastOf(kindName, fn, filter) {
-    var es = entries(kindName).filter(filter || function () { return true; });
+    var es = entriesOf(kindName).filter(filter || function () { return true; });
     for (var i = es.length - 1; i >= 0; i--) { var v = fn(es[i].v); if (v !== null && v !== undefined && isFinite(v)) return { v: v, t: S.parseT(es[i].t), e: es[i] }; }
     return null;
   }
