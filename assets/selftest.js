@@ -503,6 +503,13 @@
     var P3 = M3.parseM3(T3), PK = M3.pickM3(P3.series), nm3 = function (i) { return i >= 0 ? P3.series[i].par + '|' + P3.series[i].sub : ''; };
     ok(P3.series.length === 8 && P3.rows > 1700 && P3.bad === 0 && P3.series.every(function (q) { return q.n === q.t.length; }), 'centraline: ' + P3.series.length + ' parametri, ' + P3.rows + ' valori');
     ok(nm3(PK.abp) === 'pa_media|Invasiva' && nm3(PK.co2) === 'etco2|' && nm3(PK.temp) === 'temperatura_vescicale|' && nm3(PK.pic) === 'pic|', 'parametri utili scelti da soli: MAP invasiva (non la non invasiva né la map_mbar del ventilatore), EtCO2, temperatura vescicale (non cutanea), ICP del monitor');
+    // pressione su due canali che si alternano (pa_media e pa_media_2): una serie sola, senza perdere punti; valori inventati
+    var T2 = '"Timestamp";"Parametro";"Sottotipo";"Valore";\r\n', b2 = Math.floor(new Date(2026, 10, 22, 18, 0, 0).getTime() / 1000), q2;
+    for (q2 = 0; q2 < 120; q2++) T2 += '"' + (b2 + q2 * 60) + '";"' + (q2 < 60 ? 'pa_media' : 'pa_media_2') + '";"' + (q2 < 60 ? 'Invasiva' : 'Invasiva picco') + '";' + (80 + (q2 % 7)) + ';\r\n';
+    for (q2 = 55; q2 < 60; q2++) T2 += '"' + (b2 + q2 * 60 + 5) + '";"pa_media_2";"Invasiva picco";' + 99 + ';\r\n';   // 5 s dopo un valore del primo canale: non deve raddoppiare
+    T2 += '"' + b2 + '";"pic";"";15;\r\n';
+    var P2 = M3.parseM3(T2), K2 = M3.pickM3(P2.series), U2 = K2.abp >= 0 ? P2.series[K2.abp] : null;
+    ok(U2 && U2.merged && U2.n === 120 && U2.merged[0].n === 60 && U2.merged[1].n === 60 && U2.t.every(function (x, k) { return k === 0 || x > U2.t[k - 1]; }) && U2.v.indexOf(99) < 0, 'pressione su due canali (pa_media e pa_media_2): unita in una serie continua di 120 valori, ordinata nel tempo, senza doppioni (60 + 60)');
     function ser(i) { return { t: P3.series[i].t.map(function (x) { return (x - P3.series[i].t[0]) / 60; }), v: P3.series[i].v }; }
     var FA = M3.filtSig(ser(PK.abp), 'abp', true), FC = M3.filtSig(ser(PK.co2), 'co2', true), FT = M3.filtSig(ser(PK.temp), 'temp', true), FN = M3.filtSig(ser(PK.abp), 'abp', false);
     ok(FA.stat.range === 1 && FA.stat.jump === 1 && isNaN(FA.s.v[100]) && isNaN(FA.s.v[200]) && FA.s.v[99] > 80, 'filtro della pressione: −6 (fuori intervallo) e 174 (salto isolato) scartati, il resto intatto');

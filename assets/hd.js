@@ -137,15 +137,39 @@
       if (!sorted) { var ix = o.t.map(function (_, k) { return k; }).sort(function (a, b) { return o.t[a] - o.t[b]; }), t2 = ix.map(function (k) { return o.t[k]; }), v2 = ix.map(function (k) { return o.v[k]; }); o.t = t2; o.v = v2; }
       o.n = o.v.length; o.min = Math.min.apply(null, o.v); o.max = Math.max.apply(null, o.v);
     });
+    mergeAbp(list);
     list.sort(function (a, b) { return b.n - a.n; });
     return { m3: true, series: list, rows: rows, bad: bad };
+  }
+  /* Pressione arteriosa media: il monitor la può registrare su più canali (pa_media, pa_media_2…) che si alternano nel tempo.
+     Si uniscono in un'unica serie continua per non perdere dati: dove due canali hanno un valore quasi nello stesso istante
+     (meno di 30 s) vale quello del canale con il numero più basso. Si uniscono solo canali dello stesso tipo (invasivi con invasivi,
+     non invasivi con non invasivi); le serie originali restano nell'elenco. map_mbar (pressione delle vie aeree) non c'entra: il nome è diverso. */
+  var ABP_PAR = /^(pa_?media|pam|abp_?m(ean)?|ibp_?m(ean)?|map)(_?(\d+))?$/i;
+  function abpClass(q) { var u = (q.par + ' ' + q.sub).toLowerCase(); return /non[ _-]?invasiv|nibp/.test(u) ? 'non invasiva' : /invasiv|ibp|arter/.test(u) ? 'invasiva' : ''; }
+  function mergeAbp(list) {
+    var groups = {};
+    list.forEach(function (q) { var m = ABP_PAR.exec(q.par); if (m) { var c = abpClass(q); (groups[c] = groups[c] || []).push({ q: q, ord: m[5] ? +m[5] : 1 }); } });
+    Object.keys(groups).forEach(function (c) {
+      var g = groups[c].sort(function (a, b) { return a.ord - b.ord; }); if (g.length < 2) return;
+      var pts = [];
+      g.forEach(function (x, ci) { for (var i = 0; i < x.q.t.length; i++) pts.push({ t: x.q.t[i], v: x.q.v[i], ci: ci }); });
+      pts.sort(function (a, b) { return a.t - b.t || a.ci - b.ci; });
+      var t = [], v = [], last = null, from = g.map(function () { return 0; });
+      pts.forEach(function (p) {
+        if (last && p.ci !== last.ci && p.t - last.t < 30) return;     // stesso istante su un altro canale: resta il primo
+        t.push(p.t); v.push(p.v); last = p; from[p.ci]++;
+      });
+      list.push({ key: 'pa_media|' + c + ', canali uniti', par: 'pa_media', sub: c + ', canali uniti', t: t, v: v, n: v.length, min: Math.min.apply(null, v), max: Math.max.apply(null, v),
+        merged: g.map(function (x, i) { return { par: x.q.par, sub: x.q.sub, n: from[i] }; }) });
+    });
   }
   /* sceglie i parametri utili: MAP invasiva, EtCO2, temperatura centrale, ICP del monitor (questo solo per allineare l'orario) */
   function pickM3(series) {
     function best(score) { var bi = -1, bs = 0; series.forEach(function (s, i) { var q = score(s); if (q > 0) { q += Math.min(s.n, 1e6) / 1e7; if (q > bs) { bs = q; bi = i; } } }); return bi; }
     function both(s) { return (s.par + ' ' + s.sub).toLowerCase(); }
     return {
-      abp: best(function (s) { var p = s.par.toLowerCase(), u = both(s); if (!/^(pa_?media|pam|abp_?m(ean)?|ibp_?m(ean)?|map)$/.test(p)) return 0; return /non[ _-]?invasiv|nibp/.test(u) ? 1 : /invasiv|ibp|arter/.test(u) ? 3 : 2; }),
+      abp: best(function (s) { var p = s.par.toLowerCase(), u = both(s); if (!ABP_PAR.test(p)) return 0; return /non[ _-]?invasiv|nibp/.test(u) ? 1 : /invasiv|ibp|arter/.test(u) ? 3 : 2; }),
       co2: best(function (s) { var p = s.par.toLowerCase(); return /^(etco2|et_?co2|co2_?et)$/.test(p) ? 3 : /etco2|capno/.test(p) ? 2 : 0; }),
       temp: best(function (s) { var u = both(s); if (!/^temp/.test(s.par.toLowerCase())) return 0; return /vescic|central|esofag|rett|timp|bladder|core/.test(u) ? 3 : /cutane|skin|ascell/.test(u) ? 1 : 2; }),
       pic: best(function (s) { var p = s.par.toLowerCase(); return /^(pic|icp)$/.test(p) ? 3 : /^(pic|icp)/.test(p) ? 2 : 0; })
@@ -667,7 +691,7 @@
     var Q = f.m.series;
     function sel(k, label) { return '<label class="f-lab"><span class="f-name">' + label + '</span><select data-k="' + k + '">' + m3Opts(Q, f.sel[k]) + '</select></label>'; }
     return '<div class="cx-file" data-f="' + i + '"><div class="cx-fh"><b>' + esc(f.name) + '</b><span class="small">centraline · ' + Q.length + ' parametri · ' + f.m.rows + ' valori, circa uno al minuto</span><button class="lnk del" data-rm="' + i + '">Rimuovi</button></div>' +
-      '<p class="small" style="max-width:74ch">L\'app ha scelto da sola i parametri utili tra quelli del file; puoi cambiarli. Pressione arteriosa: la media <b>invasiva</b>. Temperatura: quella <b>centrale</b> (vescicale), non la cutanea.</p>' +
+      '<p class="small" style="max-width:74ch">L\'app ha scelto da sola i parametri utili tra quelli del file; puoi cambiarli. Pressione arteriosa: la media <b>invasiva</b>; se è su più canali (PA e PA2) l\'app li unisce in una sola serie. Temperatura: quella <b>centrale</b> (vescicale), non la cutanea.</p>' +
       '<div class="f-grid">' + sel('abp', 'Pressione arteriosa media (MAP)') + sel('co2', 'EtCO2') + sel('temp', 'Temperatura (media oraria)') + sel('pic', 'ICP del monitor (nei grafici solo senza il file del Codman; altrimenti allinea l\'orario)') +
       '<label class="f-lab"><span class="f-name">Scarto orario in minuti (vuoto = automatico)</span><input type="number" step="1" data-k="off" placeholder="automatico" value="' + (f.off === null || f.off === undefined ? '' : f.off) + '"></label></div></div>';
   }
@@ -940,6 +964,8 @@
         abs.icp = { t: loc(pic).t.map(function (x) { return x + off; }), v: pic.v }; icpMon = true;
         notes.push('ICP preso dal monitor delle centraline (un valore al minuto, a numeri interi) perché non c\'è il file del Codman: si calcolano CPP, LAx e dose di ICP, non il PRx, che richiede le medie a 10 secondi. Se carichi anche il file del Codman, si usa quello.');
       }
+      var qa = f.sel.abp >= 0 ? f.m.series[f.sel.abp] : null;
+      if (qa && qa.merged) notes.push('Pressione arteriosa: unite in una serie continua le registrazioni dei canali ' + qa.merged.map(function (x) { return x.par + ' (' + x.n + ' valori)'; }).join(' e ') + '.');
       ['abp', 'co2', 'temp'].forEach(function (k) { if (f.sel[k] >= 0 && !abs[k]) { var q = loc(f.m.series[f.sel[k]]); abs[k] = { t: q.t.map(function (x) { return x + off; }), v: q.v }; } });
     });
     var t0 = abs.icp.t[0], tEnd = abs.icp.t[abs.icp.t.length - 1], over = 0;   // origine: primo istante dell'ICP, a cui si riferisce l'ora di inizio; le misure dopo l'ultimo ICP non servono a CPP né a indici
